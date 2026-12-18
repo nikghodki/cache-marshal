@@ -44,6 +44,11 @@ gives **exact** accounting: `ninfer_prompt_tokens_cached_total` = 5838,
 matching the battery's hits to the token (2145+2034+1659). Also
 `ninfer_context_pool_live_bytes{domain,kind}`, `ninfer_engine_ready`.
 Fastest warm TTFT of the fleet (25–61 ms). Native `cached_tokens` in usage.
+Scale probes (same battery shape as Basalt's): retention **0.99 flat at
+30/120/300 s idle** — time does not evict — and a 6-way interleave rehit at
+**0.984 (continuation) / 0.988 (fresh shared prefix)**: unlike Basalt, NInfer
+does not thrash when conversations compete for capacity. Raw:
+`results/ninfer-retention-results.json`.
 Portability note: the binary ported across identical Spark nodes only after
 resolving a 33-library FFmpeg dependency tree (`fix-ninfer-libs.sh` —
 iterative ldd resolution; dgx-2 had no egress to apt-install).

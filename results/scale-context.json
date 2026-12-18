@@ -1,0 +1,54 @@
+{
+ "mode": "context",
+ "model": "qwen4-nvfp4-lab",
+ "results": [
+  {
+   "label": "~2K",
+   "prompt_tokens": 2085,
+   "cold_wall_s": 0.46,
+   "prefill_tps": 4533,
+   "turn2_ratio": 0.988,
+   "turn2_wall_s": 0.16,
+   "vram_free_mib_before": 67316.0,
+   "vram_free_mib_after": 67316.0,
+   "vram_delta_mib": 0.0,
+   "mib_per_1k_held": 0.0
+  },
+  {
+   "label": "~8K",
+   "prompt_tokens": 8357,
+   "cold_wall_s": 1.53,
+   "prefill_tps": 5462,
+   "turn2_ratio": 0.997,
+   "turn2_wall_s": 0.18,
+   "vram_free_mib_before": 67316.0,
+   "vram_free_mib_after": 67316.0,
+   "vram_delta_mib": 0.0,
+   "mib_per_1k_held": 0.0
+  },
+  {
+   "label": "~32K",
+   "prompt_tokens": 34160,
+   "cold_wall_s": 4.92,
+   "prefill_tps": 6943,
+   "turn2_ratio": 0.999,
+   "turn2_wall_s": 0.19,
+   "vram_free_mib_before": 67316.0,
+   "vram_free_mib_after": 67316.0,
+   "vram_delta_mib": 0.0,
+   "mib_per_1k_held": 0.0
+  },
+  {
+   "label": "~64K",
+   "prompt_tokens": 69359,
+   "cold_wall_s": 10.16,
+   "prefill_tps": 6827,
+   "turn2_ratio": 1.0,
+   "turn2_wall_s": 0.21,
+   "vram_free_mib_before": 67316.0,
+   "vram_free_mib_after": 67316.0,
+   "vram_delta_mib": 0.0,
+   "mib_per_1k_held": 0.0
+  }
+ ]
+}

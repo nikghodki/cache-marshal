@@ -18,6 +18,160 @@ CHECKLIST BEFORE PUBLISHING:
 
 *This is a submission for the [OpenClaw Challenge: Round 2](https://dev.to/challenges/openclaw-2026-12-16).*
 
+## Executive Summary
+
+*Two days of experiments (Dec 17–18, 2026) on my own DGX Spark fleet. Every
+number below comes from raw probe JSONs committed in `results/`; the plots are
+rendered from those files by `probes/make_figures.py`. On DEV the images are
+uploaded with the post.*
+
+### The problem: the inference cache is managed by accident
+
+I run a 35B MoE model on two DGX Sparks behind the Basalt engine, with a fleet
+of OpenClaw agents as clients. Two days of probing the engine's KV prefix cache
+turned up five problems, and they compound. None are hypothetical — every
+number here is measured on my hardware by the engine's own counters.
+
+**1. Re-reading is the default, and it is expensive.** Unless the exact prefix
+tokens are already resident, every turn re-processes the whole conversation
+history. Cold prefill on my stack scales linearly — 0.46 s at 2K tokens, 10.2 s
+at 64K (~6.8K tok/s). An agent carrying a 4K-token system prompt through 20
+turns recomputes tens of thousands of tokens, and every *new* session pays the
+full cold start, because a fresh first message matches nothing that is resident.
+
+**2. The cache holds the wrong things.** On Basalt, matching is
+conversation-scoped, not content-addressed: byte-identical one-shot requests
+never hit (measured: 0 cached tokens, twice, E9/E10). The shared system prefix
+ten agents use only helps conversations already inside the retention window.
+The cache remembers *who ran last*, not *what will run next*.
+
+**3. Finished conversations squat on memory.** Held KV costs **9.39 MiB per 1K
+tokens** (E12, measured against MemAvailable: a 43K-token conversation parks
+~407 MiB after it ends). Nothing evicts finished conversations on a schedule
+that serves the next conversation; what lingers is whatever was used least
+recently, which is rarely what you want kept.
+
+**4. There is a capacity cliff, and nobody is watching it.** Retention capacity
+equals the engine's `max_running` slot count. My scale ladder found the cliff
+exactly on the 8-slot lab engine: 8 concurrent conversations → **8/8**
+continuations hit at 0.989; 12 → **2/12**; 16 → **0/16** — and the warm-turn
+batch wall inflates from 1.0 s to 8.6 s, so thrash shows up as latency before
+anyone reads a metric. My prod engine runs two slots: it caches the last ~2
+conversations and thrashes continuations 1.5 seconds old (S3). No engine tells
+you when reuse quietly goes to zero.
+
+**5. You cannot safely automate the fix — until now.** The obvious remedy is
+"run an agent that manages the cache," which means giving an LLM-driven process
+real infrastructure access. One prompt injection in any tool output, away from
+exfiltration. This is the actual reason cache-tending has stayed a human
+chore.
+
+### The solution: an agent that tends the cache, inside a kernel cage
+
+The Cache Marshal is a first-class OpenClaw agent — own workspace, own
+identity, own operating rules — running on ten-minute automation cycles
+through the gateway. It does three things, and nothing else: it **keeps the
+shared prefix resident** (a ~45 MiB "warming keeper" conversation), it
+**retires finished conversations'** cache when headroom is tight, and it
+**writes down what it did with evidence** — every action lands in a decision
+log as `{ts, action, evidence, reason}`, real-clock timestamps, no rounded
+numbers, no claims without a measurement attached.
+
+![Cache Marshal architecture](docs/figures/fig-architecture.png)
+
+```
+OpenClaw gateway (dgx-1)          automations: keeper-refresh, artifact-pull — 10-min cycles
+        │
+        ▼  isolated agent turns
+┌─────────────────────────────────────────────────────────────┐
+│ OpenShell sandbox        Landlock + seccomp + netns         │
+│  metrics · keeper · budget · probe   default-deny egress    │
+│  one rule: engine host:port, bound to 4 real binaries       │
+└─────────────────────────────┬───────────────────────────────┘
+                              ▼  the only allowed exit
+                   dgx-2 lab engines :8300 …
+```
+
+Four boring, stdlib-only tools do the work: `metrics.py` reads the engine's
+live counters, `budget.py` checks headroom/slots/reuse against floors (exit
+code drives action, not vibes), `keeper.py` owns the warming conversation's
+lifecycle, and `probe.py` runs before/after evidence probes so every claim
+ships with a measurement.
+
+The safety story is the OpenShell part. The sandbox policy is filesystem
+read-write on two directories and exactly one network rule — the engine's
+host:port, bound to four real binary paths. Deny-by-default at the kernel:
+Landlock for the filesystem, seccomp for syscalls, a network namespace whose
+only egress is that rule. The demo shows an injected `curl https://example.com`
+dying with exit 7 inside the cage while the agent logs the denial with
+evidence and finishes its task. An agent you would be afraid to give
+infrastructure access to becomes one you should.
+
+**And it is not a Basalt toy.** The same agent, tools, and probe battery ran
+against six engines on identical hardware — Basalt, vLLM, NInfer, llama.cpp,
+Ollama, SGLang — and the engines disagree about what a cache hit even *is*:
+
+![Six-engine validated behavior matrix](docs/figures/fig-matrix.png)
+
+### What the experiments showed
+
+**The keeper works, and it works while you sleep.** A warming conversation
+holding the shared prefix turns new-session first responses from 0.83 s to
+0.16 s — 5× — and still 0.17 s after 150 idle seconds:
+
+![Warming keeper latency gains](docs/figures/fig-keeper.png)
+
+**Reuse survives context growth.** The 2K→64K ladder: hit ratios *improve*
+with context size (0.988 → 1.000) while cold prefill scales linearly — which
+is exactly why the cache matters more at 64K than at 2K:
+
+![Context ladder results](docs/figures/fig-context.png)
+
+**The capacity claim was stress-tested, and the cliff is real.** This is the
+newest data — the scale suite ran to find the exact boundary of "retention
+capacity ≈ slots," and found it between 8 and 12 on an 8-slot engine:
+
+![Concurrency scale test](docs/figures/fig-concurrency.png)
+
+**Eviction is capacity-driven, not time-driven.** Reuse holds across idle gaps
+(E4: 0.995 at 10/60/300 s; NInfer: 0.99 flat to 300 s). The one time-related
+failure is a *model-residency* event, not a cache event — with idle-unload
+configured, a 45 s gap triggers a ~13 s model reload at 0% reuse (S2). Those
+are different knobs and the Marshal treats them differently:
+
+![Retention behavior](docs/figures/fig-retention.png)
+
+**Two engines behave oppositely under pressure.** The same interleaving test
+that collapses Basalt past its slot count leaves NInfer's checkpoint reuse
+untouched (0.984/0.988). When I say "the Marshal's behavior model is
+per-engine," this is what I mean:
+
+![Thrash contrast between engines](docs/figures/fig-thrash.png)
+
+The measured gains, end to end: ~5× faster session starts, ~400 MiB reclaimed
+per ended 43K-token conversation, 99.4% fork inheritance for sub-agents
+(fan-out stops re-reading), and one production config decision already queued
+(slot count) that I could not have made before the Marshal existed.
+
+### Honest limits
+
+Scale testing closed some gaps and exposed others; both belong here.
+
+- **Confirmed under scale:** the slot-count capacity cliff (k ladder above),
+  reuse stability across context sizes to 64K, and idle retention.
+- **Single measurement:** the 9.39 MiB/1K figure rests on E12's one
+  MemAvailable comparison. My re-verification probe (`/metrics` vram delta at
+  four context sizes) returned 0.0 MiB at every size — the metric surface did
+  not move, so the linearity claim is *unverified by the new run*, not
+  contradicted. I'm leaving it flagged rather than quietly re-plotting the old
+  number as if it were confirmed.
+- **Not yet done:** keeper A/B under concurrent load, multi-hour soaks, and
+  the retention ladder's 300/600/1200 s points were still running when this
+  was written (the figure includes them if present).
+- **Lab, not prod:** every number here is from lab engines. The prod engine is
+  the same model class with a different slot configuration — which is, not
+  coincidentally, the exact defect the scale tests characterize.
+
 ## What it does
 
 I run a small AI infrastructure at home: two DGX Sparks serving a 35B MoE
