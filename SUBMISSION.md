@@ -77,8 +77,6 @@ shared prefix resident** (a ~45 MiB "warming keeper" conversation), it
 log as `{ts, action, evidence, reason}`, real-clock timestamps, no rounded
 numbers, no claims without a measurement attached.
 
-![Cache Marshal architecture](docs/figures/fig-architecture.png)
-
 ```
 OpenClaw gateway (dgx-1)          automations: keeper-refresh, artifact-pull — 10-min cycles
         │

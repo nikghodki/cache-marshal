@@ -268,72 +268,9 @@ def fig_matrix():
     plt.close(fig)
 
 
-# ---------------------------------------------------------------- fig 7
-def fig_architecture():
-    import numpy as np
-    from mpl_toolkits.mplot3d.art3d import Poly3DCollection
-
-    fig = plt.figure(figsize=(11, 7))
-    ax = fig.add_subplot(111, projection="3d")
-
-    def slab(x, y, z, dx, dy, dz, color, alpha=0.9):
-        verts = [
-            [(x, y, z), (x + dx, y, z), (x + dx, y + dy, z), (x, y + dy, z)],
-            [(x, y, z + dz), (x + dx, y, z + dz), (x + dx, y + dy, z + dz), (x, y + dy, z + dz)],
-            [(x, y, z), (x + dx, y, z), (x + dx, y, z + dz), (x, y, z + dz)],
-            [(x, y + dy, z), (x + dx, y + dy, z), (x + dx, y + dy, z + dz), (x, y + dy, z + dz)],
-            [(x, y, z), (x, y + dy, z), (x, y + dy, z + dz), (x, y, z + dz)],
-            [(x + dx, y, z), (x + dx, y + dy, z), (x + dx, y + dy, z + dz), (x + dx, y, z + dz)],
-        ]
-        pc = Poly3DCollection(verts, facecolor=color, edgecolor="#24292f",
-                              linewidths=0.8, alpha=alpha)
-        ax.add_collection3d(pc)
-
-    # top: gateway + automations (dgx-1)
-    slab(0, 0, 6.2, 10, 4, 1.0, "#ddf4ff")
-    ax.text(5, 2, 7.9, "OpenClaw gateway  \u00b7  dgx-1\n"
-                       "automations (10-min cycles): keeper-refresh \u00b7 artifact-pull",
-            ha="center", va="center", fontsize=9.5, fontweight="bold", color="#0969da")
-
-    # middle: OpenShell cage with the four tools inside
-    slab(0, 0, 3.0, 10, 4, 2.2, "#fff8c5", alpha=0.55)
-    ax.text(5, 2, 5.55, "OpenShell sandbox \u2014 Landlock + seccomp + network namespace\n"
-                        "default-deny egress  \u00b7  one rule: the engine's host:port, bound to 4 binaries",
-            ha="center", va="center", fontsize=9.5, fontweight="bold", color="#7d4e00")
-    for i, tool in enumerate(["metrics.py", "keeper.py", "budget.py", "probe.py"]):
-        slab(0.7 + i * 2.35, 1.2, 3.1, 1.9, 1.6, 0.9, "#1f6feb", alpha=0.92)
-        ax.text(0.7 + i * 2.35 + 0.95, 2.0, 3.15, tool, ha="center", va="bottom",
-                fontsize=8.5, color="white", fontweight="bold")
-
-    # bottom: engine fleet (dgx-2)
-    slab(0, 0, 0, 10, 4, 1.0, "#dafbe1")
-    ax.text(5, 2, -0.7, "dgx-2 lab engines\n"
-                        "Basalt  \u00b7  vLLM  \u00b7  NInfer  \u00b7  llama.cpp  \u00b7  Ollama  \u00b7  SGLang",
-            ha="center", va="center", fontsize=9.5, fontweight="bold", color="#1a7f37")
-
-    # arrows: gateway -> cage, cage -> engines, and the denied egress
-    ax.quiver(5, 2, 6.1, 0, 0, -0.8, color="#0969da", arrow_length_ratio=0.25, lw=2)
-    ax.text(5.4, 2, 5.9, "isolated agent turns", fontsize=8.5, color="#0969da")
-    ax.quiver(5, 2, 2.9, 0, 0, -0.8, color="#1a7f37", arrow_length_ratio=0.25, lw=2)
-    ax.text(5.4, 2, 2.6, "the one allowed egress", fontsize=8.5, color="#1a7f37")
-    ax.quiver(10.2, 2, 4.1, 2.0, 0, 0, color=BAD, arrow_length_ratio=0.2, lw=2)
-    ax.text(12.4, 2, 4.5, "internet \u2014 DENIED at the kernel\n(curl https://example.com \u2192 exit 7)",
-            ha="center", fontsize=8.5, color=BAD, fontweight="bold")
-
-    ax.set_xlim(0, 14)
-    ax.set_ylim(-1, 5)
-    ax.set_zlim(-1.5, 9)
-    ax.set_axis_off()
-    ax.view_init(elev=16, azim=-58)
-    ax.set_title("Cache Marshal \u2014 always-on, kernel-caged, evidence-logging",
-                 fontsize=13, fontweight="bold", pad=0)
-    fig.savefig(FIG / "fig-architecture.png")
-    plt.close(fig)
-
-
 def main():
     for fn in (fig_concurrency, fig_context, fig_retention, fig_thrash,
-               fig_keeper, fig_matrix, fig_architecture):
+               fig_keeper, fig_matrix):
         fn()
         print("saved " + FIG.name + "/" + fn.__name__.replace("fig_", "fig-") + ".png")
 
