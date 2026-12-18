@@ -1,0 +1,15 @@
+engine=http://10.100.136.2:8500 model=qwen3-8b-lab
+== pair: identical one-shot after 2s ==
+== continuation: growing conversation turn 2 ==
+== shared: fresh conv sharing a held system prefix ==
+
+== SUMMARY ==
+pair_cold            prompt=2134 cached=None ratio=n/a wall=1.38s
+pair_identical_2s    prompt=2134 cached=None ratio=n/a wall=0.59s
+cont_t1              prompt=2023 cached=None ratio=n/a wall=0.95s
+cont_t2              prompt=2042 cached=None ratio=n/a wall=0.59s
+shared_holder        prompt=1663 cached=None ratio=n/a wall=0.88s
+shared_fresh_t1      prompt=1663 cached=None ratio=n/a wall=0.59s
+NOTE: engine does not report cached_tokens — ratios unavailable;
+      compare wall times cold vs warm as a latency proxy.
+saved /home/nikghodki-dgx/.openclaw/workspace-marshal/marshal/last_probe.json

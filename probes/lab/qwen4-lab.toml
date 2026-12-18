@@ -1,0 +1,31 @@
+# qwen4-lab.toml — NInfer lab instance for Cache Marshal port validation.
+# Derived from ~/ninfer_qwen4_bench.toml (dgx-1) with:
+#   - model path -> dgx-2 copy (rsynced over QSFP)
+#   - server host -> QSFP link address (not LAN-exposed, not loopback-only)
+#   - port 8600 (basalt-lab keeps 8300, vllm-lab 8500)
+#   - context_capacity 16GiB -> 8GiB (battery needs <=16K-token contexts;
+#     basalt-lab stays resident alongside)
+[model]
+path = "/home/nikghodki-dgx-2/models/Qwen4-35B-A3B-NInfer/qwen4_35b_a3b.ninfer"
+vision = false
+
+[engine]
+max_context = 16384
+max_concurrency = 4
+kv_dtype = "fp8"
+linear_state_dtype = "fp32"
+ple_placement = "auto"
+context_capacity = "8GiB"
+memory_headroom = "1GiB"
+prefill_chunk = 4096
+cuda_graph = true
+
+[speculative]
+backend = "dflash2"
+draft_tokens = 7
+proposal_head = "optimized"
+
+[server]
+host = "10.100.136.2"
+port = 8600
+model_id = "qwen4-35b-a3b"

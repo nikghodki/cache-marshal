@@ -1,0 +1,107 @@
+# Engine portability — validated behavior matrix
+
+The Cache Marshal's *tools* are engine-portable; its *knowledge* is not. This
+document is the result of running the same probe battery and tool suite
+against five serving engines on identical hardware (two DGX Spark GB10 nodes,
+Ubuntu 24.04, driver 580.178.04, kernel 7.0.0-1025-nvidia) on 2026-12-18.
+
+## Validated matrix (measured, not inferred)
+
+| Behavior | Basalt v0.7.2 | vLLM v0.35.0 | NInfer (spark build) | llama.cpp server-cuda | Ollama (llamacpp runner) | SGLang |
+| --- | --- | --- | --- | --- | --- | --- |
+| Model | Qwen4-35B-A3B NVFP4 | Qwen3-8B | Qwen4-35B-A3B (.ninfer, fp8 KV) | Inkling-2-Mini IQ4_NL GGUF | same GGUF via Ollama | Qwen3-8B |
+| Identical one-shot repeat | **0c — conversation-scoped** | hit (Prom counters; no usage field) | **0.997** | **0.998** | **0.998** | pending |
+| Continuation (growing history) | 0.996 | hit | 0.987 | 0.990 | 0.990 | pending |
+| Cross-conversation shared prefix | 93–99% (retention-dependent) | hit | 0.989 | 0.992 | 0.992 | pending |
+| `cached_tokens` in usage | yes | **no** | yes | yes | yes | pending |
+| Engine-side ground truth | engine.log `pp=/c=` + `/metrics` JSON | Prometheus `/metrics` | serve log + `ninfer:*` metrics | server log (`/metrics` → 501) | `ollama ps` + logs | `/metrics` (Prometheus) |
+| Cold start | ~1–2 s | ~1.4 s | ~0.35 s | 23.5 s first / ~1.8 s after | 70.7 s (model load) | pending |
+| Warm wall | 0.16–0.36 s | 0.59 s | 0.08–0.13 s | 0.27–0.38 s | 0.29–0.38 s | pending |
+| Warming keeper | ✓ 0.993 | n/a (APC native) | ✓ 0.993 | n/a (APC-like native) | keep_alive caveat | pending |
+
+## Per-engine notes (what the battery actually showed)
+
+### Basalt — the outlier
+Message-granular, retention-based matching: one-shots never cross-match
+(0c), held conversations reuse ~99%, retention capacity ≈ `max_running`
+slots (interleave past it → LRU thrash), ~1K-token granularity floor for
+shared prefixes, `--idle-unload` unloads the *model*. Full map:
+[cache-behavior-model.md](cache-behavior-model.md) (E1–E12, S1–S3).
+
+### vLLM — global block-hash APC
+Automatic prefix caching hashes token *blocks* globally: identical one-shots
+hit (Basalt never does), shared prefixes hit cross-conversation. The OpenAI
+layer does **not** emit `prompt_tokens_details` — ground truth is Prometheus:
+`vllm:prefix_cache_{queries,hits}_total`,
+`vllm:prompt_tokens_by_source_total{source=local_cache_hit|local_compute}`,
+`vllm:kv_cache_usage_perc`. Battery counters matched the latency proxy
+exactly (4096 hit tokens ≈ pair + continuation hits).
+
+### NInfer — checkpoint reuse, richest observability
+`context | history on | checkpoint interval 8192`; per-request log lines
+`cache N (X%, checkpoint)`. Its `/metrics` (1030 lines, `ninfer:` namespace)
+gives **exact** accounting: `ninfer_prompt_tokens_cached_total` = 5838,
+matching the battery's hits to the token (2145+2034+1659). Also
+`ninfer_context_pool_live_bytes{domain,kind}`, `ninfer_engine_ready`.
+Fastest warm TTFT of the fleet (25–61 ms). Native `cached_tokens` in usage.
+Portability note: the binary ported across identical Spark nodes only after
+resolving a 33-library FFmpeg dependency tree (`fix-ninfer-libs.sh` —
+iterative ldd resolution; dgx-2 had no egress to apt-install).
+
+### llama.cpp — slot-scoped KV reuse, reports everything
+`cached_tokens` present in usage (0.998/0.990/0.992 — identical/continuation/
+shared). First request pays ~23.5 s warm-up (CUDA graphs); subsequent colds
+~1.7–1.9 s. `/metrics` returns **501 Not Implemented** in this build —
+ground truth = usage field + server logs. `--parallel 2` slot semantics:
+one continuation showed a high ratio with an odd wall time (slot-rotation
+artifact — re-run for stability before trusting per-request latencies).
+
+### Ollama — llama.cpp in a cardigan
+`ollama ps` shows `RUNNER=llamacpp` — the GGUF runs on the llama.cpp runner,
+so cache semantics match the llama.cpp lab (ratios identical to 3 decimal
+places). Ollama-specific: model **unloads after `keep_alive` (default 5 m)**
+— *shorter* than the Marshal's 10-minute refresh cycle → set
+`OLLAMA_KEEP_ALIVE` ≥ refresh interval or every round pays the ~70 s reload.
+Residency: 21 GB @ 100% GPU, 256K ctx configured. Import path: Modelfile
+`FROM` a local GGUF mount (no registry needed — dgx-2 egress is unreliable).
+
+### SGLang
+Results pending (image ferry + GB10 runtime validation in progress).
+
+## Porting checklist (new engine)
+
+1. **Endpoint**: engine must expose `/v1/chat/completions`. Set
+   `MARSHAL_ENGINE=http://host:port`.
+2. **Model resolution**: tools try `/health` `.model` → `/v1/models`
+   `data[0].id` → `MARSHAL_MODEL` env override.
+3. **Auth**: no `MARSHAL_API_KEY_FILE` (or empty) = no Authorization header.
+4. **Battery**: run `probe.py`. With `cached_tokens` you get ratios; without
+   it you get the latency proxy — the tool says so explicitly and never
+   fabricates a ratio.
+5. **Metrics**: `metrics.py` auto-detects basalt / vllm / ninfer; unknown
+   Prometheus dialects and 404/501 degrade to `raw`/`error` with health
+   passthrough. Adding a family = ~40 lines in `metrics.py`.
+6. **Keeper**: `keeper.py` state is now **per-engine**
+   (`keeper_state_<host>_<port>.json`) — engines never clobber each other.
+   Start → verify with `status`. If the engine has an unload timer
+   (Ollama), set it ≥ the refresh interval.
+7. **Budget**: `budget.py` has basalt/vllm/ninfer branches; unknown families
+   report raw — inspect `metrics.py` output, then set engine-specific floors.
+8. **Map the semantics before trusting the keeper**: retention window,
+   eviction under load, granularity floor, cross-conversation sharing. The
+   Basalt E-series is the template; each engine needs its own battery run.
+
+## What transfers vs. what doesn't
+
+**Transfers:** the OpenShell cage, the four tools, the probe protocol, the
+decision-log discipline, the always-on architecture (gateway + automations +
+puller).
+
+**Doesn't transfer:** the behavior model (every engine has its own rules —
+three different cache designs showed up in one afternoon), tuning constants
+(granularity floors, refresh intervals, budget floors), and the ground-truth
+surface (engine logs vs Prometheus vs usage fields — the Marshal must know
+which to trust per engine).
+
+That split is the point: **the method ports; the knowledge is per-engine —
+and the battery rebuilds the knowledge in minutes, not weeks.**

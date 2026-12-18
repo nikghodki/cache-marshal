@@ -1,28 +1,44 @@
 #!/usr/bin/env python3
-"""Marshal tool: warming-keeper lifecycle.
+"""Marshal tool: warming-keeper lifecycle (any OpenAI-compatible engine).
 
-The keeper holds a shared system prefix resident in the engine cache for a
-few MiB, so every NEW conversation sharing that prefix starts ~99% warm
-(measured: 99.6% at +30s and +150s idle, zero touch; 0.83s -> 0.16s).
+The keeper holds a shared system prefix resident in the engine cache so that
+new conversations sharing it start warm. On Basalt this measured 99.2-99.6%
+turn-1 hits (0.83s -> 0.16s) with a ~3.1K-token prefix, and there is a
+size floor (~1K tokens to form cacheable blocks). The floor and the retention
+window are engine-specific: on a new engine, start a keeper with the agent's
+REAL system prompt and verify with `status` before trusting the pattern.
 
 Commands:
-  start   create the keeper conversation (system prefix + one warm turn)
-  refresh send a continuation turn (re-establishes retention after long idles)
-  status  probe with a FRESH conversation sharing the prefix; report turn-1 hit
-  stop    retire the keeper (state cleared; engine releases cells per retention)
+  start    create the keeper conversation (system prefix + one warm turn)
+  refresh  send a continuation turn (re-establishes retention after idles)
+  status   probe with a FRESH conversation sharing the keeper's prefix;
+           report turn-1 hit ratio (or latency proxy if the engine reports
+           no cached_tokens)
+  stop     retire the keeper (state cleared)
 
-State: marshal/keeper_state.json. Env: MARSHAL_ENGINE. Stdlib only.
+State: keeper_state.json next to this script.
+Env: MARSHAL_ENGINE, MARSHAL_MODEL, MARSHAL_API_KEY_FILE (see probe.py),
+     KEEPER_SYSTEM_FILE (optional; defaults to the built-in deterministic
+     shared-context doc — pass the agent's real system prompt on new engines).
 """
 import http.client
 import json
 import os
 import random
 import time
+from urllib.parse import urlsplit
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-BASE = os.environ.get("MARSHAL_ENGINE", "http://10.100.136.2:8300")
-HOST, PORT = "10.100.136.2", 8300
-STATE = os.path.join(HERE, "keeper_state.json")
+BASE = os.environ.get("MARSHAL_ENGINE", "http://10.100.136.2:8300").rstrip("/")
+if BASE.endswith("/v1"):
+    BASE = BASE[:-3]
+_u = urlsplit(BASE)
+HOST = _u.hostname
+PORT = _u.port or (443 if _u.scheme == "https" else 80)
+SSL = _u.scheme == "https"
+# Per-engine state file: multi-engine runs must never clobber each other's
+# keeper conversation (a keeper started against engine A is meaningless to B).
+STATE = os.path.join(HERE, "keeper_state_%s_%s.json" % (HOST, PORT))
 
 KEEPER_WORDS = (
     "time year people world life way thing man woman child program system data network "
@@ -35,14 +51,9 @@ KEEPER_WORDS = (
 
 
 def _shared_context_doc():
-    """Deterministic ~3.3K-token shared context document.
-
-    Size matters: cross-conversation matching needs enough tokens to form
-    cacheable blocks — a ~75-token system probed cold (0.0), while 2.9K-4.6K
-    token systems matched 93-99%+ (E6/E11-R3/E12c). Real agent system prompts
-    (identity + tool schemas) are thousands of tokens, so this is realistic.
-    Seed 42 + fixed tag => byte-identical across processes/invocations.
-    """
+    """Deterministic ~3.3K-token shared context document (seed 42, fixed tag
+    => byte-identical across processes). Size matters on Basalt: sub-~1K-token
+    prefixes never form cacheable blocks."""
     rng = random.Random(42)
     parts = ["[marshal-shared-context :: begin]"]
     for j in range(110):
@@ -51,43 +62,71 @@ def _shared_context_doc():
     return "\n".join(parts)
 
 
-KEEPER_SYSTEM = (
-    "You are the shared lab assistant context for the dgx-2 Basalt lab engine. "
-    "This system prefix is held resident by the Cache Marshal warming keeper so "
-    "that new conversations starting with the same prefix hit the KV prefix cache "
-    "on their first turn. Keep responses minimal.\n\n" + _shared_context_doc()
-)
+def _keeper_system():
+    env = os.environ.get("KEEPER_SYSTEM_FILE")
+    if env:
+        with open(env) as f:
+            return f.read()
+    return (
+        "You are the shared lab assistant context for the Cache Marshal fleet. "
+        "This system prefix is held resident by the warming keeper so that new "
+        "conversations starting with the same prefix hit the KV prefix cache on "
+        "their first turn. Keep responses minimal.\n\n" + _shared_context_doc()
+    )
 
 
 def api_key():
-    with open(os.path.join(HERE, "lab_api_key")) as f:
-        return f.read().strip()
+    p = os.environ.get("MARSHAL_API_KEY_FILE", os.path.join(HERE, "lab_api_key"))
+    try:
+        with open(p) as f:
+            k = f.read().strip()
+        return k or None
+    except OSError:
+        return None
+
+
+def _request(method, path, body=None, timeout=120):
+    conn_cls = http.client.HTTPSConnection if SSL else http.client.HTTPConnection
+    conn = conn_cls(HOST, PORT, timeout=timeout)
+    headers = {"Content-Type": "application/json"}
+    k = api_key()
+    if k:
+        headers["Authorization"] = "Bearer " + k
+    payload = json.dumps(body) if body is not None else None
+    conn.request(method, path, body=payload, headers=headers)
+    resp = conn.getresponse()
+    data = json.loads(resp.read())
+    conn.close()
+    return data
 
 
 def model_name():
-    conn = http.client.HTTPConnection(HOST, PORT, timeout=10)
-    conn.request("GET", "/health", headers={"Authorization": "Bearer " + api_key()})
-    resp = conn.getresponse()
-    data = json.loads(resp.read())
-    conn.close()
-    return data.get("model", "qwen4-nvfp4-lab")
+    m = os.environ.get("MARSHAL_MODEL")
+    if m:
+        return m
+    try:
+        h = _request("GET", "/health", timeout=10)
+        if h.get("model"):
+            return h["model"]
+    except Exception:
+        pass
+    try:
+        v = _request("GET", "/v1/models", timeout=10)
+        return v["data"][0]["id"]
+    except Exception:
+        raise SystemExit("cannot resolve model name; set MARSHAL_MODEL")
 
 
-def send(msgs, max_tokens=8, timeout=120):
-    conn = http.client.HTTPConnection(HOST, PORT, timeout=timeout)
-    body = json.dumps({"model": model_name(), "messages": msgs,
-                       "max_tokens": max_tokens, "temperature": 0})
+def send(msgs, max_tokens=8, timeout=180):
+    model = model_name()
+    body = {"model": model, "messages": msgs, "max_tokens": max_tokens, "temperature": 0}
     t0 = time.perf_counter()
-    conn.request("POST", "/v1/chat/completions", body=body,
-                 headers={"Authorization": "Bearer " + api_key(),
-                          "Content-Type": "application/json"})
-    resp = conn.getresponse()
-    data = json.loads(resp.read())
+    data = _request("POST", "/v1/chat/completions", body, timeout=timeout)
     wall = time.perf_counter() - t0
-    conn.close()
     u = data.get("usage") or {}
     p = u.get("prompt_tokens")
-    c = (u.get("prompt_tokens_details") or {}).get("cached_tokens")
+    det = u.get("prompt_tokens_details") or {}
+    c = det.get("cached_tokens")
     content = ""
     try:
         content = data["choices"][0]["message"].get("content") or ""
@@ -113,14 +152,18 @@ def save_state(st):
 def main():
     import sys
     cmd = sys.argv[1] if len(sys.argv) > 1 else "status"
+
     if cmd == "start":
-        msgs = [{"role": "system", "content": KEEPER_SYSTEM},
+        system = _keeper_system()
+        msgs = [{"role": "system", "content": system},
                 {"role": "user", "content": "Warm-up turn. Reply ok only."}]
         r = send(msgs)
         msgs.append({"role": "assistant", "content": r["content"] or "ok"})
-        save_state({"system": KEEPER_SYSTEM, "msgs": msgs,
+        save_state({"system": system, "msgs": msgs,
+                    "engine": BASE,
                     "started": time.strftime("%Y-%m-%dT%H:%M:%S")})
-        print(json.dumps({"action": "start", "result": {k: r[k] for k in ("prompt", "cached", "ratio", "wall")}}))
+        print(json.dumps({"action": "start", "engine": BASE,
+                          "result": {k: r[k] for k in ("prompt", "cached", "ratio", "wall")}}))
     elif cmd == "refresh":
         st = load_state()
         if not st:
@@ -132,24 +175,30 @@ def main():
         st["msgs"].append({"role": "assistant", "content": r["content"] or "ok"})
         st["last_refresh"] = time.strftime("%Y-%m-%dT%H:%M:%S")
         save_state(st)
-        print(json.dumps({"action": "refresh", "result": {k: r[k] for k in ("prompt", "cached", "ratio", "wall")}}))
+        print(json.dumps({"action": "refresh", "engine": BASE,
+                          "result": {k: r[k] for k in ("prompt", "cached", "ratio", "wall")}}))
     elif cmd == "status":
         st = load_state()
         if not st:
             print(json.dumps({"action": "status", "keeper": "none"}))
             return
-        probe = [{"role": "system", "content": KEEPER_SYSTEM},
+        # Probe with the SAVED system text (keeper may predate a KEEPER_SYSTEM
+        # change); fresh conversation, same prefix.
+        probe = [{"role": "system", "content": st.get("system") or _keeper_system()},
                  {"role": "user", "content": "Probe %08x. Reply ok only." % random.getrandbits(32)}]
         r = send(probe)
-        warm = (r["ratio"] or 0) > 0.9
-        print(json.dumps({"action": "status", "keeper": "alive",
-                          "started": st.get("started"), "last_refresh": st.get("last_refresh"),
+        warm = (r["ratio"] is not None and r["ratio"] > 0.9)
+        print(json.dumps({"action": "status", "keeper": "alive", "engine": BASE,
+                          "started": st.get("started"),
+                          "last_refresh": st.get("last_refresh"),
                           "probe": {k: r[k] for k in ("prompt", "cached", "ratio", "wall")},
-                          "new_conversation_starts_warm": warm}))
+                          "new_conversation_starts_warm": warm,
+                          "note": None if r["cached"] is not None else
+                                  "engine reports no cached_tokens; warm judgment by wall time"}))
     elif cmd == "stop":
         if os.path.exists(STATE):
             os.remove(STATE)
-        print(json.dumps({"action": "stop", "note": "keeper state cleared; cells release per engine retention"}))
+        print(json.dumps({"action": "stop", "note": "keeper state cleared; engine releases cells per its retention"}))
     else:
         print("usage: keeper.py [start|refresh|status|stop]")
 

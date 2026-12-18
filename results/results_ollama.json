@@ -1,0 +1,42 @@
+{
+ "engine": "http://10.100.136.2:8800",
+ "model": "inkling-lab",
+ "probes": {
+  "pair_cold": {
+   "prompt": 2072,
+   "cached": 0,
+   "wall": 70.69,
+   "ratio": 0.0
+  },
+  "pair_identical_2s": {
+   "prompt": 2072,
+   "cached": 2068,
+   "wall": 0.29,
+   "ratio": 0.998
+  },
+  "cont_t1": {
+   "prompt": 1974,
+   "cached": 0,
+   "wall": 1.9,
+   "ratio": 0.0
+  },
+  "cont_t2": {
+   "prompt": 1990,
+   "cached": 1970,
+   "wall": 2.36,
+   "ratio": 0.99
+  },
+  "shared_holder": {
+   "prompt": 1680,
+   "cached": 0,
+   "wall": 2.76,
+   "ratio": 0.0
+  },
+  "shared_fresh_t1": {
+   "prompt": 1680,
+   "cached": 1667,
+   "wall": 0.38,
+   "ratio": 0.992
+  }
+ }
+}

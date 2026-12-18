@@ -1,0 +1,42 @@
+{
+ "engine": "http://10.100.136.2:8700",
+ "model": "/hf/models--ggml-org--Inkling-2-Mini-GGUF/snapshots/e8a2cecf0e78914f07cc27b9be711a9b2c7561d9/Inkling-2-Mini-IQ4_NL.gguf",
+ "probes": {
+  "pair_cold": {
+   "prompt": 2077,
+   "cached": 0,
+   "wall": 23.52,
+   "ratio": 0.0
+  },
+  "pair_identical_2s": {
+   "prompt": 2077,
+   "cached": 2073,
+   "wall": 0.27,
+   "ratio": 0.998
+  },
+  "cont_t1": {
+   "prompt": 1973,
+   "cached": 0,
+   "wall": 1.92,
+   "ratio": 0.0
+  },
+  "cont_t2": {
+   "prompt": 1989,
+   "cached": 1969,
+   "wall": 1.81,
+   "ratio": 0.99
+  },
+  "shared_holder": {
+   "prompt": 1679,
+   "cached": 0,
+   "wall": 1.69,
+   "ratio": 0.0
+  },
+  "shared_fresh_t1": {
+   "prompt": 1679,
+   "cached": 1666,
+   "wall": 0.38,
+   "ratio": 0.992
+  }
+ }
+}
