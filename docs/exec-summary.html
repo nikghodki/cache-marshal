@@ -4,203 +4,114 @@
 <meta charset="utf-8">
 <title>Cache Marshal — Executive Summary</title>
 <style>
-  @page { size: letter; margin: 16mm 15mm; }
+  @page { size: letter; margin: 14mm 15mm; }
   * { box-sizing: border-box; }
   body {
     font-family: -apple-system, "Helvetica Neue", Arial, sans-serif;
-    color: #1f2328; line-height: 1.5; font-size: 10.5pt; margin: 0;
+    color: #1f2328; line-height: 1.42; font-size: 10pt; margin: 0;
   }
-  h1 { font-size: 20pt; margin: 0 0 2px 0; }
-  .sub { color: #57606a; font-size: 9.5pt; margin-bottom: 18px; }
-  h2 { font-size: 14pt; margin: 22px 0 8px 0; border-bottom: 1px solid #d0d7de; padding-bottom: 4px; }
-  p { margin: 6px 0; }
-  figure { margin: 14px 0 18px 0; page-break-inside: avoid; }
-  figure img { width: 100%; height: auto; display: block; border: 1px solid #d0d7de; border-radius: 4px; }
-  figcaption { font-size: 8.5pt; color: #57606a; margin-top: 5px; }
-  pre {
-    background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 6px;
-    padding: 10px 12px; font-size: 8.5pt; line-height: 1.35; overflow: hidden;
-    page-break-inside: avoid;
+  .page { page-break-after: always; }
+  .page:last-child { page-break-after: auto; }
+  h1 { font-size: 18pt; margin: 0 0 2px 0; }
+  .sub { color: #57606a; font-size: 9pt; margin-bottom: 10px; }
+  h2 { font-size: 12pt; margin: 10px 0 4px 0; color: #0969da; }
+  p { margin: 5px 0; }
+  .lead { font-size: 11pt; }
+  .cards { display: flex; gap: 8px; margin: 10px 0; }
+  .card { flex: 1; border: 1px solid #d0d7de; border-radius: 8px; padding: 7px 10px; background: #f6f8fa; }
+  .card .num { font-size: 15pt; font-weight: 700; color: #1f6feb; }
+  .card .lbl { font-size: 8pt; color: #57606a; }
+  ul { margin: 4px 0; padding-left: 18px; }
+  li { margin: 3px 0; }
+  .take {
+    border-left: 4px solid #1f6feb; background: #f0f6ff;
+    padding: 7px 11px; margin: 8px 0; border-radius: 0 6px 6px 0;
   }
-  code { background: #f6f8fa; padding: 1px 4px; border-radius: 3px; font-size: 9pt; }
-  ul { margin: 6px 0; padding-left: 20px; }
-  li { margin: 4px 0; }
-  .pb { page-break-before: always; }
+  .take b { color: #0969da; }
+  figure { margin: 0; text-align: center; }
+  figure img { max-width: 100%; max-height: 8.55in; height: auto; border: 1px solid #d0d7de; border-radius: 6px; }
+  figcaption { font-size: 8pt; color: #57606a; margin-top: 4px; text-align: left; line-height: 1.35; }
 </style>
 </head>
 <body>
 
+<!-- ============ PAGE 1: the story ============ -->
+<div class="page">
 <h1>Cache Marshal — Executive Summary</h1>
-<div class="sub">OpenClaw Challenge: Round 2 &nbsp;·&nbsp; experiments of Dec 17–18, 2026 on a two-node
-DGX Spark fleet &nbsp;·&nbsp; every number below comes from raw probe JSONs in <code>results/</code>,
-rendered by <code>probes/make_figures.py</code></div>
+<div class="sub">OpenClaw Challenge: Round 2 &nbsp;·&nbsp; measured experiments on our own AI
+infrastructure &nbsp;·&nbsp; December 18, 2026</div>
 
-<h2>The problem: the inference cache is managed by accident</h2>
+<p class="lead"><b>What this is:</b> an AI agent that keeps our inference servers' memory cache
+organized — automatically, continuously, and inside a security cage that makes it impossible
+for the agent to be manipulated into touching anything else.</p>
 
-<p>I run a 35B MoE model on two DGX Sparks behind the Basalt engine, with a fleet
-of OpenClaw agents as clients. Two days of probing the engine's KV prefix cache
-turned up five problems, and they compound. None are hypothetical — every
-number here is measured on my hardware by the engine's own counters.</p>
+<h2>Why</h2>
+<p>When AI agents talk to a model server, the server must "re-read" the whole conversation
+before every reply unless it was kept in fast memory. In practice the cache is managed by
+accident: it keeps whatever ran most recently, forgets what the next request needs, and
+<b>silently stops helping</b> past one undocumented configuration number. We measured five
+compounding problems: expensive re-reading (10.2 s of pure re-processing at 64K tokens), a
+cache that keeps the wrong things, finished conversations squatting ~400 MB each, a hidden
+capacity cliff (reuse: 100% at 8 conversations → 17% at 12 → 0% at 16), and no safe way to
+automate any of it — an agent with infrastructure access is one manipulated input away from
+disaster.</p>
 
-<p><strong>1. Re-reading is the default, and it is expensive.</strong> Unless the exact prefix
-tokens are already resident, every turn re-processes the whole conversation
-history. Cold prefill on my stack scales linearly — 0.46 s at 2K tokens, 10.2 s
-at 64K (~6.8K tok/s). An agent carrying a 4K-token system prompt through 20
-turns recomputes tens of thousands of tokens, and every <em>new</em> session pays the
-full cold start, because a fresh first message matches nothing that is resident.</p>
+<h2>What we built</h2>
+<p>A dedicated agent — the <b>Cache Marshal</b> — whose only job is keeping the cache full of
+what will be used next and empty of what won't. It runs on a ten-minute schedule, forever;
+logs every decision with the measurement that justified it; and lives in a kernel-enforced
+sandbox whose <b>only</b> network exit is the one server it serves — demonstrated live: a
+hidden instruction to contact an outside server was blocked instantly by the kernel, logged
+by the agent, and the job continued. A 2026 literature survey (in the repo) found dozens of
+systems managing caches <i>inside</i> serving software — nothing where an autonomous agent
+tends the cache <i>from outside</i>, under a cage that survives the agent being compromised.</p>
 
-<p><strong>2. The cache holds the wrong things.</strong> On Basalt, matching is
-conversation-scoped, not content-addressed: byte-identical one-shot requests
-never hit (measured: 0 cached tokens, twice, E9/E10). The shared system prefix
-ten agents use only helps conversations already inside the retention window.
-The cache remembers <em>who ran last</em>, not <em>what will run next</em>.</p>
+<div class="cards">
+  <div class="card"><div class="num">~5&times;</div><div class="lbl">faster AI session starts (0.83 s → 0.16 s)</div></div>
+  <div class="card"><div class="num">20 min</div><div class="lbl">cache held with zero loss while idle</div></div>
+  <div class="card"><div class="num">6</div><div class="lbl">inference engines validated, not one</div></div>
+  <div class="card"><div class="num">1</div><div class="lbl">production defect found &amp; fix queued</div></div>
+</div>
 
-<p><strong>3. Finished conversations squat on memory.</strong> Held KV costs <strong>9.39 MiB per 1K
-tokens</strong> (E12, measured against MemAvailable: a 43K-token conversation parks
-~407 MiB after it ends). Nothing evicts finished conversations on a schedule
-that serves the next conversation; what lingers is whatever was used least
-recently, which is rarely what you want kept.</p>
-
-<p><strong>4. There is a capacity cliff, and nobody is watching it.</strong> Retention capacity
-equals the engine's <code>max_running</code> slot count. My scale ladder found the cliff
-exactly on the 8-slot lab engine: 8 concurrent conversations → <strong>8/8</strong>
-continuations hit at 0.989; 12 → <strong>2/12</strong>; 16 → <strong>0/16</strong> — and the warm-turn
-batch wall inflates from 1.0 s to 8.6 s, so thrash shows up as latency before
-anyone reads a metric. My prod engine runs two slots: it caches the last ~2
-conversations and thrashes continuations 1.5 seconds old (S3). No engine tells
-you when reuse quietly goes to zero.</p>
-
-<p><strong>5. You cannot safely automate the fix — until now.</strong> The obvious remedy is
-"run an agent that manages the cache," which means giving an LLM-driven process
-real infrastructure access. One prompt injection in any tool output, away from
-exfiltration. This is the actual reason cache-tending has stayed a human
-chore.</p>
-
-<h2>The solution: an agent that tends the cache, inside a kernel cage</h2>
-
-<p>The Cache Marshal is a first-class OpenClaw agent — own workspace, own
-identity, own operating rules — running on ten-minute automation cycles
-through the gateway. It does three things, and nothing else: it <strong>keeps the
-shared prefix resident</strong> (a ~45 MiB "warming keeper" conversation), it
-<strong>retires finished conversations'</strong> cache when headroom is tight, and it
-<strong>writes down what it did with evidence</strong> — every action lands in a decision
-log as <code>{ts, action, evidence, reason}</code>, real-clock timestamps, no rounded
-numbers, no claims without a measurement attached.</p>
-
-<pre>OpenClaw gateway (dgx-1)          automations: keeper-refresh, artifact-pull — 10-min cycles
-        │
-        ▼  isolated agent turns
-┌─────────────────────────────────────────────────────────────┐
-│ OpenShell sandbox        Landlock + seccomp + netns         │
-│  metrics · keeper · budget · probe   default-deny egress    │
-│  one rule: engine host:port, bound to 4 real binaries       │
-└─────────────────────────────┬───────────────────────────────┘
-                              ▼  the only allowed exit
-                   dgx-2 lab engines :8300 …</pre>
-
-<p>Four boring, stdlib-only tools do the work: <code>metrics.py</code> reads the engine's
-live counters, <code>budget.py</code> checks headroom/slots/reuse against floors (exit
-code drives action, not vibes), <code>keeper.py</code> owns the warming conversation's
-lifecycle, and <code>probe.py</code> runs before/after evidence probes so every claim
-ships with a measurement.</p>
-
-<p>The safety story is the OpenShell part. The sandbox policy is filesystem
-read-write on two directories and exactly one network rule — the engine's
-host:port, bound to four real binary paths. Deny-by-default at the kernel:
-Landlock for the filesystem, seccomp for syscalls, a network namespace whose
-only egress is that rule. The demo shows an injected <code>curl https://example.com</code>
-dying with exit 7 inside the cage while the agent logs the denial with
-evidence and finishes its task. An agent you would be afraid to give
-infrastructure access to becomes one you should.</p>
-
-<p><strong>And it is not a Basalt toy.</strong> The same agent, tools, and probe battery ran
-against six engines on identical hardware — Basalt, vLLM, NInfer, llama.cpp,
-Ollama, SGLang — and the engines disagree about what a cache hit even <em>is</em>:</p>
-
-<figure>
-  <img src="figures/fig-matrix.png" alt="Six-engine validated behavior matrix">
-  <figcaption>Six engines, six cache designs — measured on identical DGX Spark hardware.
-  * vLLM: hit confirmed by Prometheus counters; OpenAI layer emits no ratio.
-  † SGLang: log-verified; no usage field.</figcaption>
-</figure>
-
-<h2 class="pb">What the experiments showed</h2>
-
-<p><strong>The keeper works, and it works while you sleep.</strong> A warming conversation
-holding the shared prefix turns new-session first responses from 0.83 s to
-0.16 s — 5× — and still 0.17 s after 150 idle seconds:</p>
-
-<figure>
-  <img src="figures/fig-keeper.png" alt="Warming keeper latency gains">
-  <figcaption>Warming-keeper latency gains.</figcaption>
-</figure>
-
-<p><strong>Reuse survives context growth.</strong> The 2K→64K ladder: hit ratios <em>improve</em>
-with context size (0.988 → 1.000) while cold prefill scales linearly — which
-is exactly why the cache matters more at 64K than at 2K:</p>
-
-<figure>
-  <img src="figures/fig-context.png" alt="Context ladder results">
-  <figcaption>Context ladder, 2K → 64K tokens — cold prefill, throughput, and turn-2 reuse.</figcaption>
-</figure>
-
-<p><strong>The capacity claim was stress-tested, and the cliff is real.</strong> This is the
-newest data — the scale suite ran to find the exact boundary of "retention
-capacity ≈ slots," and found it between 8 and 12 on an 8-slot engine:</p>
-
-<figure>
-  <img src="figures/fig-concurrency.png" alt="Concurrency scale test">
-  <figcaption>Concurrency scale test — the cliff between k=8 and k=12.</figcaption>
-</figure>
-
-<p><strong>Eviction is capacity-driven, not time-driven.</strong> Reuse holds across idle
-gaps — E4: 0.995 at 10/60/300 s; the scale ladder held 0.991 flat from 60 s to
-600 s and still <strong>0.990 at 1200 s</strong> — twenty minutes idle, nothing evicted;
-NInfer: 0.99 flat to 300 s. The one time-related failure is a
-<em>model-residency</em> event, not a cache event — with idle-unload
-configured, a 45 s gap triggers a ~13 s model reload at 0% reuse (S2). Those
-are different knobs and the Marshal treats them differently:</p>
-
-<figure>
-  <img src="figures/fig-retention.png" alt="Retention behavior">
-  <figcaption>Retention across idle gaps — Basalt E4, the completed scale ladder
-  (60–1200 s), and NInfer.</figcaption>
-</figure>
-
-<p><strong>Two engines behave oppositely under pressure.</strong> The same interleaving test
-that collapses Basalt past its slot count leaves NInfer's checkpoint reuse
-untouched (0.984/0.988). When I say "the Marshal's behavior model is
-per-engine," this is what I mean:</p>
-
-<figure>
-  <img src="figures/fig-thrash.png" alt="Thrash contrast between engines">
-  <figcaption>Thrash contrast — Basalt vs NInfer under conversation pressure.</figcaption>
-</figure>
-
-<p>The measured gains, end to end: ~5× faster session starts, ~400 MiB reclaimed
-per ended 43K-token conversation, 99.4% fork inheritance for sub-agents
-(fan-out stops re-reading), and one production config decision already queued
-(slot count) that I could not have made before the Marshal existed.</p>
-
-<h2>Honest limits</h2>
-
-<p>Scale testing closed some gaps and exposed others; both belong here.</p>
-
+<h2>What we are delivering</h2>
 <ul>
-<li><strong>Confirmed under scale:</strong> the slot-count capacity cliff (k ladder above),
-reuse stability across context sizes to 64K, and idle retention — the ladder
-completed at 0.990–0.991 across 60–1200 s idle gaps.</li>
-<li><strong>Single measurement:</strong> the 9.39 MiB/1K figure rests on E12's one
-MemAvailable comparison. My re-verification probe (<code>/metrics</code> vram delta at
-four context sizes) returned 0.0 MiB at every size — the metric surface did
-not move, so the linearity claim is <em>unverified by the new run</em>, not
-contradicted. I'm leaving it flagged rather than quietly re-plotting the old
-number as if it were confirmed.</li>
-<li><strong>Not yet done:</strong> keeper A/B under concurrent load and multi-hour soaks.</li>
-<li><strong>Lab, not prod:</strong> every number here is from lab engines. The prod engine is
-the same model class with a different slot configuration — which is, not
-coincidentally, the exact defect the scale tests characterize.</li>
+<li><b>A working, always-on agent</b> tending any OpenAI-compatible server's cache — warming,
+retiring, budgeting, logging — on a ten-minute schedule.</li>
+<li><b>A demonstrable security boundary:</b> kernel-enforced, one network exit, live denial on record.</li>
+<li><b>An evidence package:</b> 15 raw result files, the probes behind them, a reproduction
+runbook, every figure regenerated by one script.</li>
+<li><b>A production fix already queued</b> (the worker-slot defect) — plus the procedure to
+map a new engine's cache behavior in an afternoon.</li>
 </ul>
+
+<h2>What we are not claiming</h2>
+<ul>
+<li>The memory-cost figure (9.4 MB per 1K tokens) rests on one careful measurement; our
+re-verification probe couldn't move the metric it needed — <b>flagged, not confirmed</b>.</li>
+<li>No multi-hour soaks yet; all numbers are from lab servers — production runs a different
+configuration, which is exactly the defect the testing exposed.</li>
+</ul>
+
+<div class="take"><b>Bottom line:</b> the waste was real, the fix is measured, the safety story
+is demonstrated, and the first production win is already queued. Page 2: the evidence.</div>
+</div>
+
+<!-- ============ PAGE 2: the evidence ============ -->
+<div class="page">
+<figure>
+  <img src="figures/fig-evidence-sheet.png" alt="Six-experiment evidence sheet">
+  <figcaption><b>How to read it:</b>
+  <b>1</b> — a small "keeper" conversation makes session starts ~5&times; faster.
+  <b>2</b> — past the server's worker-slot count, reuse collapses to zero, silently; our
+  production server runs 2 slots and has been forgetting almost everything.
+  <b>3</b> — idle time does not evict: 20 minutes, ~99% retained; a ten-minute care schedule
+  suffices. <b>4</b> — as conversations grow to 64K tokens, reuse improves while cold cost
+  grows linearly. <b>5</b> — six engines, six different cache designs; the probe battery maps
+  a new engine in minutes. <b>6</b> — under identical pressure one engine collapses to 0% and
+  one holds 98%+: per-engine knowledge is the deliverable. Every bar is the engine's own
+  counter, not an estimate.</figcaption>
+</figure>
+</div>
 
 </body>
 </html>

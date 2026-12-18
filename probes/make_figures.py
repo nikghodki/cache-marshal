@@ -269,11 +269,136 @@ def fig_matrix():
     plt.close(fig)
 
 
+# ---------------------------------------------------------------- sheet
+def fig_evidence_sheet():
+    """One canvas, six compact panels — the 2-page executive PDF's page 2.
+
+    Fonts are sized for ~64% print scale (11in sheet at 7in wide), so panel
+    text stays readable where the standalone figures' 9-10pt would not.
+    """
+    bat = load("battery-results.json")
+    conc = load("scale-concurrency.json")["results"]
+    ctx = load("scale-context.json")["results"]
+    nin_ret = load("ninfer-retention-results.json")
+    s3 = load("s3-results.json")
+    e12 = load("e12-results.json")["e12c"]
+    nb = load("results_ninfer.json")["probes"]
+
+    fig, axs = plt.subplots(2, 3, figsize=(11.2, 7.8))
+    fig.suptitle("The evidence \u2014 six experiments, our hardware, the engines' own counters",
+                 fontsize=14, fontweight="bold", y=0.99)
+
+    # 1 keeper
+    ax = axs[0, 0]
+    bars = ax.bar(["cold\nsession", "with\nkeeper"], [e12["keeper"]["wall"], e12["new_t30"]["wall"]],
+                  color=[MUTED, ACCENT], width=0.55)
+    for b, v in zip(bars, [e12["keeper"]["wall"], e12["new_t30"]["wall"]]):
+        ax.text(b.get_x() + b.get_width() / 2, v + 0.02, "%.2f s" % v, ha="center", fontsize=11)
+    ax.set_ylim(0, 1.05)
+    ax.set_ylabel("first response (s)", fontsize=10)
+    ax.set_title("1 \u00b7 Warming keeper\n~5\u00d7 faster session starts, holds 150 s+",
+                 fontsize=11, fontweight="bold")
+    ax.tick_params(labelsize=9)
+
+    # 2 concurrency cliff
+    ax = axs[0, 1]
+    ks = [r["k"] for r in conc]
+    hits = [r["hits_gt_90pct"] for r in conc]
+    colors = [GOOD if h == k else (WARN if h else BAD) for h, k in zip(hits, ks)]
+    ax.bar(range(len(ks)), hits, color=colors)
+    ax.set_xticks(range(len(ks)))
+    ax.set_xticklabels(["%d" % k for k in ks], fontsize=9)
+    ax.set_xlabel("concurrent conversations", fontsize=10)
+    ax.set_ylabel("cache hits", fontsize=10)
+    ax.set_ylim(0, 17.5)
+    ax.annotate("cliff at 8\u219212:\ncapacity = worker slots", xy=(4, 12.5),
+                ha="center", fontsize=10, color=BAD)
+    ax.set_title("2 \u00b7 Capacity cliff\n100% hits at 8, zero at 16 \u2014 silent, unmonitored",
+                 fontsize=11, fontweight="bold")
+    ax.tick_params(labelsize=9)
+
+    # 3 retention
+    ax = axs[0, 2]
+    gaps = bat["e4_retention"]["gaps"]
+    ratios = [h["cached"] / h["prompt"] for h in bat["e4_retention"]["hist"][1:]]
+    ax.semilogx(gaps, ratios, "-o", color=ACCENT, label="Basalt", ms=5)
+    ax.semilogx([r["gap_s"] for r in nin_ret["retention"][1:]],
+                [r["ratio"] for r in nin_ret["retention"][1:]], "-s", color=GOOD, label="NInfer", ms=5)
+    scale_path = RES / "scale-retention.json"
+    if scale_path.exists():
+        sc = [r for r in load("scale-retention.json")["results"] if r["gap_s"] > 0]
+        ax.semilogx([r["gap_s"] for r in sc], [r["ratio"] for r in sc], "--^",
+                    color=WARN, label="Basalt scale", ms=5)
+    ax.set_ylim(0.85, 1.03)
+    ax.set_xlabel("idle gap (s)", fontsize=10)
+    ax.set_ylabel("reuse ratio", fontsize=10)
+    ax.legend(frameon=False, fontsize=9, loc="lower right")
+    ax.set_title("3 \u00b7 Idle retention\n~99% for 20 minutes \u2014 eviction is capacity-driven",
+                 fontsize=11, fontweight="bold")
+    ax.tick_params(labelsize=9)
+
+    # 4 context ladder
+    ax = axs[1, 0]
+    ax.bar([r["label"] for r in ctx], [r["turn2_ratio"] for r in ctx], color=GOOD)
+    ax.set_ylim(0.95, 1.015)
+    for x, r in enumerate(ctx):
+        ax.text(x, r["turn2_ratio"] + 0.0015, "%.3f" % r["turn2_ratio"], ha="center", fontsize=10)
+    ax.set_ylabel("turn-2 reuse ratio", fontsize=10)
+    ax.set_title("4 \u00b7 Context ladder 2K\u219264K\nReuse improves as conversations grow;\ncold cost grows linearly",
+                 fontsize=11, fontweight="bold")
+    ax.tick_params(labelsize=9)
+
+    # 5 six-engine matrix (compact: engine + three ratios)
+    ax = axs[1, 1]
+    ax.axis("off")
+    rows = [["Basalt", "0%", "99.6%", "93\u201399%"],
+            ["vLLM", "hit*", "hit*", "hit*"],
+            ["NInfer", "99.7%", "98.7%", "98.9%"],
+            ["llama.cpp", "99.8%", "99.0%", "99.2%"],
+            ["Ollama", "99.8%", "99.0%", "99.2%"],
+            ["SGLang", "99.95%\u2020", "99.1%", "99.4%"]]
+    green, red = "#e6f4ea", "#fdecea"
+    tbl = ax.table(cellText=rows, colLabels=["Engine", "one-shot", "cont.", "shared"],
+                   loc="center", cellLoc="center", colWidths=[0.34, 0.22, 0.22, 0.22])
+    tbl.auto_set_font_size(False)
+    tbl.set_fontsize(10)
+    tbl.scale(1, 1.55)
+    for (r, c), cell in tbl.get_celld().items():
+        cell.set_edgecolor("#d0d7de")
+        if r == 0:
+            cell.set_facecolor("#24292f")
+            cell.set_text_props(color="white", fontweight="bold")
+        elif c > 0:
+            cell.set_facecolor(red if rows[r - 1][c].startswith("0%") else green)
+    ax.set_title("5 \u00b7 Six engines\nFundamentally different cache designs\n* Prometheus-verified  \u2020 log-verified",
+                 fontsize=11, fontweight="bold")
+
+    # 6 thrash contrast
+    ax = axs[1, 2]
+    scale = {r["k"]: r for r in conc}
+    labels = ["Basalt prod\n(2 slots)", "Basalt lab\nk=12", "Basalt lab\nk=8",
+              "NInfer 6-way\n(cont.)", "NInfer 6-way\n(prefix)"]
+    vals = [s3["P2_pair_rep"]["ratio"], scale[12]["turn2_med_ratio"], scale[8]["turn2_med_ratio"],
+            nin_ret["interleave"][0]["ratio"], nin_ret["interleave"][1]["ratio"]]
+    bars = ax.bar(labels, vals, color=[BAD, BAD, GOOD, GOOD, GOOD])
+    for b, v in zip(bars, vals):
+        ax.text(b.get_x() + b.get_width() / 2, v + 0.03, "%.2f" % v, ha="center", fontsize=10)
+    ax.set_ylim(0, 1.15)
+    ax.set_ylabel("reuse ratio", fontsize=10)
+    ax.tick_params(labelsize=8.5)
+    ax.set_title("6 \u00b7 Under pressure\nOne engine collapses to 0, one holds 98%+",
+                 fontsize=11, fontweight="bold")
+
+    fig.tight_layout(rect=(0, 0, 1, 0.965), h_pad=2.2, w_pad=2.0)
+    fig.savefig(FIG / "fig-evidence-sheet.png")
+    plt.close(fig)
+
+
 def main():
     for fn in (fig_concurrency, fig_context, fig_retention, fig_thrash,
-               fig_keeper, fig_matrix):
+               fig_keeper, fig_matrix, fig_evidence_sheet):
         fn()
-        print("saved " + FIG.name + "/" + fn.__name__.replace("fig_", "fig-") + ".png")
+        print("done: " + fn.__name__)
 
 
 if __name__ == "__main__":
