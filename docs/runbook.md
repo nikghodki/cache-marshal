@@ -254,6 +254,24 @@ can also update live via `openshell policy update`).
 22. **Never benchmark through the route serving your own assistant session**
     — contamination. Use a dedicated lab engine (this repo's whole `probes/lab`
     suite assumes one).
+23. **The agent claimed a log append that never happened**: the first cage-turn
+    dry run reported "one entry appended" — no entry existed in any sandbox or
+    on the host. Re-running with a mandatory read-back (`tail -1` of the
+    written file, output included in the report) produced a real, verified
+    entry. Rule: any prompt that requires a write must require read-back
+    evidence, and the host log gets verified after interactive turns.
+24. **Session-scoped sandboxes accumulate per automation round**: 34 Ready
+    `oc-*` sandboxes in one day (scope: session + 10-minute rounds). Prune
+    stale ones before demos; `pull-artifacts.sh` v2 now scans every sandbox,
+    picks the one with the longest decision log, and **union-merges** into the
+    host copy — v1's "last sandbox + replace" semantics could have dropped
+    entries when the automation-round and interactive-session lineages
+    diverged.
+25. **`openclaw agent --local` refuses while the gateway runs** (it demands
+    exclusive offline state ownership). Interactive turns go *through* the
+    gateway — omit `--local`. Related infra noise: the sync layer warns
+    `'/sandbox' is outside the sandbox workspace ('/home/sandbox')` on exec —
+    the host puller is the reliable audit-trail path (which is why it exists).
 
 ## 11. Tuning notes
 
