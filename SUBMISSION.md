@@ -131,8 +131,10 @@ capacity ≈ slots," and found it between 8 and 12 on an 8-slot engine:
 
 ![Concurrency scale test](docs/figures/fig-concurrency.png)
 
-**Eviction is capacity-driven, not time-driven.** Reuse holds across idle gaps
-(E4: 0.995 at 10/60/300 s; NInfer: 0.99 flat to 300 s). The one time-related
+**Eviction is capacity-driven, not time-driven.** Reuse holds across idle gaps —
+E4: 0.995 at 10/60/300 s; the scale ladder held 0.991 flat from 60 s to 600 s
+and still **0.990 at 1200 s** — twenty minutes idle, nothing evicted; NInfer:
+0.99 flat to 300 s. The one time-related
 failure is a *model-residency* event, not a cache event — with idle-unload
 configured, a 45 s gap triggers a ~13 s model reload at 0% reuse (S2). Those
 are different knobs and the Marshal treats them differently:
@@ -163,9 +165,9 @@ Scale testing closed some gaps and exposed others; both belong here.
   not move, so the linearity claim is *unverified by the new run*, not
   contradicted. I'm leaving it flagged rather than quietly re-plotting the old
   number as if it were confirmed.
-- **Not yet done:** keeper A/B under concurrent load, multi-hour soaks, and
-  the retention ladder's 300/600/1200 s points were still running when this
-  was written (the figure includes them if present).
+- **Not yet done:** keeper A/B under concurrent load and multi-hour soaks.
+  The retention ladder completed after this section was first drafted:
+  0.990–0.991 across 60–1200 s idle gaps, now plotted above.
 - **Lab, not prod:** every number here is from lab engines. The prod engine is
   the same model class with a different slot configuration — which is, not
   coincidentally, the exact defect the scale tests characterize.

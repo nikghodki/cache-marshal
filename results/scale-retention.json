@@ -1,0 +1,41 @@
+{
+ "mode": "retention",
+ "model": "qwen4-nvfp4-lab",
+ "results": [
+  {
+   "gap_s": 0,
+   "prompt": 3033,
+   "cached": 0,
+   "ratio": 0.0,
+   "wall": 0.57
+  },
+  {
+   "gap_s": 60,
+   "prompt": 3057,
+   "cached": 3029,
+   "ratio": 0.991,
+   "wall": 0.17
+  },
+  {
+   "gap_s": 300,
+   "prompt": 3082,
+   "cached": 3053,
+   "ratio": 0.991,
+   "wall": 0.22
+  },
+  {
+   "gap_s": 600,
+   "prompt": 3107,
+   "cached": 3078,
+   "ratio": 0.991,
+   "wall": 0.21
+  },
+  {
+   "gap_s": 1200,
+   "prompt": 3133,
+   "cached": 3103,
+   "ratio": 0.99,
+   "wall": 0.25
+  }
+ ]
+}
