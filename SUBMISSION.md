@@ -12,7 +12,8 @@ CHECKLIST BEFORE PUBLISHING:
   (answers drafted in docs/openshell-feedback-draft.md)
 - Agent session transcript (optional, encouraged): upload the cage-proof turn
   at https://dev.to/agent_sessions/new, curate, Make Public, embed below
-- Replace <REPO-URL> once the repo is public
+- Repo URL filled in (repo is private until publish day — flip to public
+  when the post goes live)
 - Cover image optional
 -->
 
@@ -300,7 +301,7 @@ filesystem-recreate, but the status display invites a wrong assumption.
 
 ## Setup
 
-Repo: <REPO-URL>
+Repo: https://github.com/nikghodki/cache-marshal
 
 `docs/runbook.md` reproduces everything from zero: OpenShell install (with
 the version pin that matters), image build, agent + workspace setup, policy,
