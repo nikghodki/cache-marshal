@@ -1,5 +1,5 @@
 #!/bin/sh
-# pull-artifacts.sh — host-side mirror for Cache Marshal artifacts. (v2)
+# pull-artifacts.sh — host-side mirror for Cache Marshal artifacts. (v3)
 #
 # OpenClaw's mirror-mode sync-back does not fire for automation ("isolated")
 # turns, so this pulls the authoritative artifacts OUT of the live OpenShell
@@ -7,54 +7,40 @@
 #   /sandbox/marshal/decision-log.jsonl  ->  workspace-marshal/marshal/
 #   /sandbox/marshal/keeper_state.json   ->  workspace-marshal/marshal/
 #
-# v2 fixes (found 2026-12-18 while staging the demo video):
-#  1. The "last oc-* sandbox is the marshal's" heuristic broke once
-#     session-scoped sandboxes accumulated — one per automation round.
-#     Now: scan every oc-* sandbox and pick the one whose decision log
-#     has the most lines.
-#  2. Replace-semantics could DROP entries when two lineages diverged
-#     (an automation-round sandbox and an interactive-session sandbox each
-#     appended to their own copy of the log). Now: union-merge by line —
-#     the host log only ever grows, never loses an entry.
+# v3: union-merge from EVERY sandbox (v2 picked only the longest log, which
+# misses entries appended in other session sandboxes — automation rounds and
+# interactive turns each carry their own copy). The host log only ever grows.
 #
-# Runs as an OpenClaw automation command payload every 10m, and can be run
-# manually any time. Scan cost scales with sandbox count; if automation
-# rounds pile up session sandboxes (known OpenClaw behavior with
-# scope: session), prune stale ones or accept the slower scan.
+# History of fixes (all found 2026-12-18):
+#  v1: "last oc-* sandbox" + replace-semantics — broke with sandbox sprawl
+#      and could drop diverged-lineage entries.
+#  v2: longest-log + union-merge — still dropped entries living in other
+#      sandboxes than the longest one.
+#
+# Scan cost scales with sandbox count; session-scoped sandboxes accumulate
+# per automation round (known OpenClaw behavior with scope: session), so
+# prune stale ones or accept the slower scan.
 
 set -u
 DEST="$HOME/.openclaw/workspace-marshal/marshal"
 mkdir -p "$DEST"
-
-# pick the sandbox with the largest decision log
-best=""
-bestn=0
-for SB in $(openshell sandbox list 2>/dev/null | awk '/^oc-/{print $1}'); do
-    n=$(openshell sandbox exec "$SB" -- sh -c 'wc -l < /sandbox/marshal/decision-log.jsonl 2>/dev/null' 2>/dev/null | tr -d ' ')
-    case "$n" in ''|*[!0-9]*) continue ;; esac
-    if [ "$n" -gt "$bestn" ]; then bestn="$n"; best="$SB"; fi
-done
-
-if [ -z "$best" ]; then
-    echo "pull-artifacts: no oc-* sandbox with a decision log; nothing to pull"
-    exit 0
-fi
+touch "$DEST/decision-log.jsonl"
 
 merged=0
-for f in decision-log.jsonl keeper_state.json; do
-    src="/sandbox/marshal/$f"
-    openshell sandbox exec "$best" -- test -f "$src" 2>/dev/null || continue
-    openshell sandbox exec "$best" -- cat "$src" 2>/dev/null > "/tmp/pull-artifacts-$f" || continue
-    if [ "$f" = "decision-log.jsonl" ]; then
-        touch "$DEST/$f"
-        while IFS= read -r line; do
-            [ -z "$line" ] && continue
-            grep -FqxF "$line" "$DEST/$f" || { printf '%s\n' "$line" >> "$DEST/$f"; merged=$((merged + 1)); }
-        done < "/tmp/pull-artifacts-$f"
-    else
-        cp "/tmp/pull-artifacts-$f" "$DEST/$f"
+scanned=0
+for SB in $(openshell sandbox list 2>/dev/null | awk '/^oc-/{print $1}'); do
+    openshell sandbox exec "$SB" -- test -f /sandbox/marshal/decision-log.jsonl 2>/dev/null || continue
+    scanned=$((scanned + 1))
+    openshell sandbox exec "$SB" -- cat /sandbox/marshal/decision-log.jsonl 2>/dev/null > /tmp/pull-artifacts-log.jsonl || continue
+    while IFS= read -r line; do
+        [ -z "$line" ] && continue
+        grep -FqxF "$line" "$DEST/decision-log.jsonl" || { printf '%s\n' "$line" >> "$DEST/decision-log.jsonl"; merged=$((merged + 1)); }
+    done < /tmp/pull-artifacts-log.jsonl
+    # keeper state: last sandbox that has one wins (mirrors are near-identical)
+    if openshell sandbox exec "$SB" -- test -f /sandbox/marshal/keeper_state.json 2>/dev/null; then
+        openshell sandbox exec "$SB" -- cat /sandbox/marshal/keeper_state.json 2>/dev/null > "$DEST/keeper_state.json" || true
     fi
-    rm -f "/tmp/pull-artifacts-$f"
 done
+rm -f /tmp/pull-artifacts-log.jsonl
 
-echo "pull-artifacts: sandbox=$best source_lines=$bestn new_merged=$merged host_lines=$(wc -l < "$DEST/decision-log.jsonl" 2>/dev/null || echo 0)"
+echo "pull-artifacts: sandboxes_scanned=$scanned new_merged=$merged host_lines=$(wc -l < "$DEST/decision-log.jsonl" 2>/dev/null || echo 0)"
