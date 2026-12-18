@@ -1,0 +1,31 @@
+{
+ "e12ab": {
+  "base_gib": 63.236,
+  "samples": {
+   "t0": 62.838,
+   "t+30s": 62.934,
+   "t+60s": 63.016
+  },
+  "prompt_tokens": 43355,
+  "mib_per_1k_tok_held": 9.39,
+  "elastic_tail": []
+ },
+ "e12c": {
+  "keeper": {
+   "prompt": 4634,
+   "cached": 0,
+   "wall": 0.83
+  },
+  "keeper_mem_mib": 11.6,
+  "new_t30": {
+   "prompt": 4639,
+   "cached": 4620,
+   "wall": 0.16
+  },
+  "new_t150": {
+   "prompt": 4640,
+   "cached": 4620,
+   "wall": 0.17
+  }
+ }
+}

@@ -1,0 +1,53 @@
+# OpenShell sandbox policy — Cache Marshal
+#
+# Two sections, and that's the whole attack surface:
+#   - filesystem: read-write ONLY on the two workspace roots
+#   - network: ONE rule — the engine — bound to real binary paths
+# Everything else is deny-by-default and enforced at the kernel layer.
+#
+# Apply at sandbox creation (OpenClaw plugin `policy` key) or live for
+# network rules (`openshell policy update`). Filesystem changes require
+# sandbox recreation. ALWAYS lint first:
+#
+#   openshell policy lint openshell-policy.yaml
+#
+# NOTE: host/port are homelab-specific (QSFP link between the two Spark
+# nodes). Point them at YOUR engine, re-lint, and recreate sandboxes.
+
+version: 1
+
+filesystem_policy:
+  include_workdir: true
+  read_only:
+    - /bin
+    - /usr
+    - /lib
+    - /proc
+    - /dev/urandom
+    - /etc
+    - /var/log
+  read_write:
+    - /tmp
+    - /dev/null
+    # The two workspace roots the OpenClaw openshell backend expects.
+    # The sandbox image must pre-create them (see sandbox-image/Dockerfile.os)
+    # or sandboxed turns die on `mkdir /sandbox: Permission denied`.
+    - /sandbox
+    - /agent
+
+landlock:
+  compatibility: best_effort
+
+network_policies:
+  lab_engine:
+    endpoints:
+      - host: 10.100.136.2   # <-- your engine's host
+        port: 8300           # <-- your engine's port
+    binaries:
+      # REAL paths (kernel-reported, not symlinks) — `readlink -f` inside
+      # the image. On Debian trixie: /bin/sh -> /usr/bin/dash,
+      # /usr/bin/python3 -> /usr/bin/python3.13.
+      - path: /usr/bin/python3.13
+      - path: /usr/bin/curl
+      - path: /usr/bin/dash
+      - path: /usr/bin/bash

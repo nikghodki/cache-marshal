@@ -1,0 +1,20 @@
+{
+ "r1": {
+  "prompt": 4301,
+  "cached": 0,
+  "ratio": 0.0,
+  "wall": 0.86
+ },
+ "r2": {
+  "prompt": 4301,
+  "cached": 4297,
+  "ratio": 0.999,
+  "wall": 0.1
+ },
+ "r3": {
+  "prompt": 4303,
+  "cached": 3057,
+  "ratio": 0.71,
+  "wall": 0.4
+ }
+}

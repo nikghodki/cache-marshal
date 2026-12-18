@@ -1,0 +1,15 @@
+# Secrets — never commit engine/API keys (the tools read these at runtime)
+**/lab_api_key
+**/api_key
+**/*.key
+**/*.pem
+**/.env
+**/*.env
+
+# Runtime artifacts
+*.tmp
+__pycache__/
+*.pyc
+
+# OS / editor
+.DS_Store

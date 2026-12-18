@@ -1,0 +1,50 @@
+{
+ "turns": [
+  {
+   "gap": null,
+   "prompt": 4373,
+   "cached": 0,
+   "ratio": 0.0,
+   "wall": 0.81
+  },
+  {
+   "prompt": 4400,
+   "cached": 4369,
+   "ratio": 0.993,
+   "wall": 0.24,
+   "gap": 10,
+   "engine_events": []
+  },
+  {
+   "prompt": 4427,
+   "cached": 0,
+   "ratio": 0.0,
+   "wall": 13.34,
+   "gap": 45,
+   "engine_events": [
+    "[server] model unloaded after 30 s idle, the next request loads it"
+   ]
+  },
+  {
+   "prompt": 4453,
+   "cached": 4423,
+   "ratio": 0.993,
+   "wall": 0.24,
+   "gap": 2,
+   "engine_events": [
+    "[server] kv       0.1/12.1GiB cuda0 elastic slots=8 ceiling=1048576"
+   ]
+  },
+  {
+   "prompt": 4480,
+   "cached": 0,
+   "ratio": 0.0,
+   "wall": 13.24,
+   "gap": 90,
+   "engine_events": [
+    "[server] kv       0.1/12.1GiB cuda0 elastic slots=8 ceiling=1048576",
+    "[server] model unloaded after 30 s idle, the next request loads it"
+   ]
+  }
+ ]
+}

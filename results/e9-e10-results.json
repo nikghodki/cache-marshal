@@ -1,0 +1,54 @@
+{
+ "e9": {
+  "R1": {
+   "prompt": 6290,
+   "cached": 0,
+   "ratio": 0.0,
+   "wall": 1.02
+  },
+  "R2": {
+   "prompt": 6290,
+   "cached": 0,
+   "ratio": 0.0,
+   "wall": 0.93
+  },
+  "R3": {
+   "prompt": 6507,
+   "cached": 0,
+   "ratio": 0.0,
+   "wall": 1.07
+  },
+  "R4": {
+   "prompt": 6291,
+   "cached": 0,
+   "ratio": 0.0,
+   "wall": 0.93
+  }
+ },
+ "e10": {
+  "R1": {
+   "prompt": 6515,
+   "cached": 0,
+   "ratio": 0.0,
+   "wall": 1.06
+  },
+  "R2": {
+   "prompt": 6515,
+   "cached": 0,
+   "ratio": 0.0,
+   "wall": 0.96
+  },
+  "R3": {
+   "prompt": 6742,
+   "cached": 0,
+   "ratio": 0.0,
+   "wall": 1.07
+  },
+  "R4": {
+   "prompt": 6516,
+   "cached": 0,
+   "ratio": 0.0,
+   "wall": 0.97
+  }
+ }
+}
