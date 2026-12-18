@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render the submission figures from the captured experiment JSONs in ../results.
+"""Render the project figures from the captured experiment JSONs in ../results.
 
 Every number plotted here comes from a JSON produced by a probe run on the lab
 fleet (see docs/portability.md and docs/cache-behavior-model.md for what each
