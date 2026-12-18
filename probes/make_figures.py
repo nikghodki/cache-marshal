@@ -64,11 +64,10 @@ def fig_concurrency():
     ax2.set_ylabel("median reuse ratio", color=ACCENT)
     ax2.tick_params(axis="y", colors=ACCENT)
     ax2.grid(False)
-    a1.axvspan(3.5, 4.5, color=BAD, alpha=0.08)
     a1.annotate("cliff between k=8 and k=12:\nretention capacity \u2248 running slots",
                 xy=(4, 11.8), ha="center", fontsize=9, color=BAD)
 
-    w = 0.38
+    w = 0.36
     a2.bar([x - w / 2 for x in range(len(ks))], t1b, w, label="turn 1 (cold)", color=MUTED)
     a2.bar([x + w / 2 for x in range(len(ks))], t2b, w, label="turn 2 (warm)", color=ACCENT)
     a2.set_xticks(range(len(ks)))
@@ -92,29 +91,32 @@ def fig_context():
     tps = [r["prefill_tps"] for r in d]
     ratio = [r["turn2_ratio"] for r in d]
 
-    fig, (a1, a2) = plt.subplots(1, 2, figsize=(10.5, 4.2))
+    # Three independent panels — a twin axis here let the throughput labels
+    # land on the wall bars at 64K, which read as overlapping text.
+    fig, (a1, a2, a3) = plt.subplots(1, 3, figsize=(12.5, 4.0))
     a1.bar(labels, wall, color=ACCENT)
     a1.set_ylabel("cold prefill wall (s)")
-    a1.set_title("Cold prefill grows linearly with context")
+    a1.set_title("Cold prefill scales\nlinearly with context")
+    a1.set_ylim(0, max(wall) * 1.18)
     for x, v in enumerate(wall):
-        a1.text(x, v + 0.2, "%.2fs" % v, ha="center", fontsize=9)
-    ax2 = a1.twinx()
-    ax2.plot(labels, tps, color=WARN, marker="o", lw=1.5)
-    ax2.set_ylim(0, 8000)
-    ax2.set_ylabel("prefill throughput (tok/s)", color=WARN)
-    ax2.tick_params(axis="y", colors=WARN)
-    ax2.grid(False)
-    for x, v in enumerate(tps):
-        ax2.text(x, v + 250, "%s" % format(v, ","), ha="center", fontsize=9, color=WARN)
+        a1.text(x, v + 0.25, "%.2fs" % v, ha="center", fontsize=9)
 
-    a2.bar(labels, ratio, color=GOOD)
-    a2.set_ylim(0.95, 1.01)
-    a2.set_ylabel("turn-2 reuse ratio")
-    a2.set_title("Reuse holds \u2014 and improves \u2014 at 64K context")
+    a2.plot(labels, tps, "-o", color=WARN, lw=1.5)
+    a2.set_ylabel("prefill throughput (tok/s)")
+    a2.set_title("Throughput rises,\nthen plateaus")
+    a2.set_ylim(0, max(tps) * 1.25)
+    for x, v in enumerate(tps):
+        a2.annotate(format(v, ","), (x, v), textcoords="offset points",
+                    xytext=(0, 9), ha="center", fontsize=9, color=WARN)
+
+    a3.bar(labels, ratio, color=GOOD)
+    a3.set_ylim(0.95, 1.015)
+    a3.set_ylabel("turn-2 reuse ratio")
+    a3.set_title("Reuse holds \u2014 and\nimproves \u2014 at 64K")
     for x, v in enumerate(ratio):
-        a2.text(x, v + 0.0012, "%.3f" % v, ha="center", fontsize=9)
+        a3.text(x, v + 0.0015, "%.3f" % v, ha="center", fontsize=9)
     fig.suptitle("Scale test \u2014 context ladder 2K\u219264K tokens, Basalt lab engine",
-                 y=1.02, fontsize=12, fontweight="bold")
+                 y=1.04, fontsize=12, fontweight="bold")
     fig.savefig(FIG / "fig-context.png")
     plt.close(fig)
 
@@ -201,7 +203,7 @@ def fig_keeper():
 
     fig, ax = plt.subplots(figsize=(7.5, 4.4))
     xs = range(len(groups))
-    w = 0.35
+    w = 0.33
     b1 = ax.bar([x - w / 2 for x in xs], cold, w, label="first turn, cold", color=MUTED)
     b2 = ax.bar([x + w / 2 for x in xs], [x if x else 0 for x in warm], w,
                 label="continuation / warmed start", color=ACCENT)
