@@ -66,7 +66,7 @@ def fig_concurrency():
     ax2.grid(False)
     a1.axvspan(3.5, 4.5, color=BAD, alpha=0.08)
     a1.annotate("cliff between k=8 and k=12:\nretention capacity \u2248 running slots",
-                xy=(4, 13.5), ha="center", fontsize=9, color=BAD)
+                xy=(4, 11.8), ha="center", fontsize=9, color=BAD)
 
     w = 0.38
     a2.bar([x - w / 2 for x in range(len(ks))], t1b, w, label="turn 1 (cold)", color=MUTED)
@@ -76,7 +76,7 @@ def fig_concurrency():
     a2.set_ylabel("batch wall time (s)")
     a2.set_title("Thrash shows up as latency too")
     a2.legend(frameon=False)
-    a2.annotate("warm turns stop being warm\nonce k > slots", xy=(4.6, 6.5),
+    a2.annotate("warm turns stop being warm\nonce k > slots", xy=(1.9, 7.0),
                 ha="center", fontsize=9, color=BAD)
     fig.suptitle("Scale test \u2014 concurrent conversations, Basalt lab engine (8 slots)",
                  y=1.02, fontsize=12, fontweight="bold")
@@ -129,15 +129,11 @@ def fig_retention():
     ni_gaps = [r["gap_s"] for r in nin]
     ni_r = [r["ratio"] for r in nin]
 
-    fig, ax = plt.subplots(figsize=(7.5, 4.4))
+    # The three series sit within ~0.005 of each other, so per-point value
+    # labels collide — the values go in one summary box instead.
+    fig, ax = plt.subplots(figsize=(7.5, 4.6))
     ax.semilogx(gaps, ratios, "-o", color=ACCENT, label="Basalt \u2014 retained conversation (E4)")
     ax.semilogx(ni_gaps, ni_r, "-s", color=GOOD, label="NInfer \u2014 checkpoint reuse")
-    for g, r in zip(gaps, ratios):
-        ax.annotate("%.3f" % r, (g, r), textcoords="offset points", xytext=(0, 8),
-                    ha="center", fontsize=9)
-    for g, r in zip(ni_gaps, ni_r):
-        ax.annotate("%.3f" % r, (g, r), textcoords="offset points", xytext=(0, -14),
-                    ha="center", fontsize=9)
 
     scale_path = RES / "scale-retention.json"
     if scale_path.exists():
@@ -146,16 +142,17 @@ def fig_retention():
         if sc:
             ax.semilogx([r["gap_s"] for r in sc], [r["ratio"] for r in sc],
                         "--^", color=WARN, label="Basalt \u2014 scale ladder (3K ctx)")
-            for r in sc:
-                ax.annotate("%.3f" % r["ratio"], (r["gap_s"], r["ratio"]),
-                            textcoords="offset points", xytext=(0, 8),
-                            ha="center", fontsize=9)
 
     ax.set_xlabel("idle gap before the continuation turn (s, log scale)")
     ax.set_ylabel("prefix reuse ratio")
-    ax.set_ylim(0.9, 1.02)
+    ax.set_ylim(0.85, 1.02)
     ax.set_title("Reuse survives idle time \u2014 eviction is capacity-driven, not time-driven")
-    ax.legend(frameon=False, loc="lower right")
+    ax.legend(frameon=False, loc="upper right", fontsize=9)
+    ax.text(0.5, 0.42,
+            "Basalt E4: 0.995 @ 10\u2013300 s   \u00b7   Basalt scale ladder: 0.991 @ 60\u2013600 s, "
+            "0.990 @ 1200 s\nNInfer: 0.99 @ 30\u2013300 s",
+            transform=ax.transAxes, ha="center", va="center", fontsize=9,
+            bbox=dict(boxstyle="round,pad=0.4", fc="white", ec="#d0d7de"))
     ax.text(0.02, 0.04,
             "Separate failure mode (S2): with idle-unload configured, a 45 s idle gap\n"
             "triggers a model unload \u2014 the next turn pays ~13 s reload at 0% reuse.\n"
@@ -215,8 +212,10 @@ def fig_keeper():
     for b, v in list(zip(b1, cold)) + [(b, v) for b, v in zip(b2, warm) if v]:
         ax.text(b.get_x() + b.get_width() / 2, v * 1.12, "%.2f" % v,
                 ha="center", fontsize=9)
+    # axes-fraction placement: the upper-middle band is empty across all groups
     ax.annotate("0.83 s \u2192 0.16 s\nand still 0.17 s at t+150 s\n(keeper keeps the prefix resident)",
-                xy=(1.2, 0.5), fontsize=9, color=ACCENT)
+                xy=(0.30, 0.78), xycoords="axes fraction", va="top",
+                fontsize=9, color=ACCENT)
     ax.legend(frameon=False, loc="upper right")
     fig.savefig(FIG / "fig-keeper.png")
     plt.close(fig)
