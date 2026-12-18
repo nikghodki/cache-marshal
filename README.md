@@ -11,8 +11,10 @@ SGLang — on identical DGX Spark hardware: [docs/portability.md](docs/portabili
 > **Demo:** [demo/demo.mp4](demo/demo.mp4) (~2:20, live system, no mock data) —
 > decision-log hook → probe battery → keeper gains → the cage turn (a live
 > injection denied by the kernel, logged, and reported) → always-on schedule.
-> Reproduce it with `vhs demo/demo.tape` (see the tape header for the one
-> substitution it needs).
+> Reproduce it with `MARSHAL_DEMO_HOST=user@host vhs demo/demo.tape` — the
+> whole show is one orchestrated command (`demo/player.sh`), so the video
+> contains no typed-command noise; it needs [VHS](https://github.com/charmbracelet/vhs)
+> and SSH access to your gateway host.
 
 ## What you get — measured, not vibes
 
