@@ -6,7 +6,7 @@
 #   - context_capacity 16GiB -> 8GiB (battery needs <=16K-token contexts;
 #     basalt-lab stays resident alongside)
 [model]
-path = "/home/nikghodki-dgx-2/models/Qwen4-35B-A3B-NInfer/qwen4_35b_a3b.ninfer"
+path = "/home/lab/models/Qwen4-35B-A3B-NInfer/qwen4_35b_a3b.ninfer"
 vision = false
 
 [engine]

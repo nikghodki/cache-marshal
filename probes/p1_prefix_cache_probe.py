@@ -12,7 +12,7 @@ Tier 1 (engine-level, run ON dgx-1 against Basalt directly):
     --model auto --key-cmd 'docker exec dgxmm-qwen4-35b-a3b-fp8 cat /tmp/basalt_api_key'
 
 Tier 2 (gateway-level, run from the Mac):
-  python3 p1_prefix_cache_probe.py --base-url https://model.nghodki.ai/v1 \
+  python3 p1_prefix_cache_probe.py --base-url http://ENGINE_HOST:PORT/v1 \
     --model default --ca /Users/nikhil/workspace/homelab/cluster/apps/litellm/proxy/web-ca.crt \
     --key-cmd "python3 -c \"import json;print(json.load(open('/Users/nikhil/.qwen/settings.json'))['env']['OPENAI_API_KEY'])\""
 

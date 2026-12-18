@@ -7,7 +7,7 @@ set -e
 if ! docker ps -a --format '{{.Names}}' | grep -q '^ollama-lab$'; then
   docker run -d --name ollama-lab --gpus all \
     -v ollama-lab:/root/.ollama \
-    -v /home/nikghodki-dgx-2/.cache/huggingface/hub:/hf:ro \
+    -v /home/lab/.cache/huggingface/hub:/hf:ro \
     -p 10.100.136.2:8800:11434 \
     ollama/ollama:latest
 fi

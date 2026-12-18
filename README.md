@@ -5,12 +5,16 @@ validated on **six** (Basalt, vLLM, NInfer, llama.cpp, Ollama, SGLang) —
 always-on, inside an OpenShell sandbox, measuring everything through each
 engine's own ground truth, and physically unable to reach anything else.
 
+> **Start here:** [Executive summary (PDF)](docs/executive-summary.pdf) ·
+> [Submission draft](SUBMISSION.md) · [Runbook](docs/runbook.md) ·
+> [Related-work survey](docs/related-work.md)
+
 **What you get, measured on real hardware:**
 
 - New agent sessions start **~5× faster** (0.83 s → 0.16 s first response):
   a ~45 MiB warming keeper holds the shared system prefix resident, and every
-  new conversation sharing it hits **99.2–99.6% on turn 1**, zero-touch for
-  150 s+ idle.
+  new conversation sharing it hits **99.2–99.6% on turn 1**, zero-touch
+  through twenty minutes idle (scale ladder: 0.990–0.991 at 60–1200 s gaps).
 - Dead conversations stop squatting on cache — **9.4 MiB per 1K tokens** held
   (a 43K-token conversation ≈ 400 MiB after it ends) — reclaimed and reported.
 - Sub-agent forks inherit **99.4%** of the parent's context (Basalt).
@@ -21,8 +25,9 @@ engine's own ground truth, and physically unable to reach anything else.
 - A fleet finding you can act on: on Basalt, **retention capacity ≈ the
   engine's `max_running` slot count** — interleave more conversations than
   slots and the cache LRU-thrashes (everything misses, even 1.5 s
-  continuations). An engine running 2 slots caches only the last ~2
-  conversations.
+  continuations). The scale ladder pinned the boundary exactly: k=8 → **8/8**
+  reuse on the 8-slot lab engine, k=12 → **2/12**, k=16 → **0/16**. An engine
+  running 2 slots caches only the last ~2 conversations.
 - **The engines disagree about what a "cache hit" is.** Basalt matches whole
   messages within retained conversations (stateless one-shot repeats hit 0%);
   vLLM, NInfer, llama.cpp, Ollama, and SGLang hash content globally (identical
@@ -41,6 +46,9 @@ claim links to a probe script and raw results.
 | --- | --- |
 | `docs/cache-behavior-model.md` | The Basalt KV-cache behavior map (E1–E12, S1–S3 experiments) |
 | `docs/portability.md` | **Validated behavior matrix across six engines** + porting checklist |
+| `docs/related-work.md` | Literature & landscape survey — what's prior art, what's new |
+| `docs/executive-summary.pdf` | Standalone executive summary: problem → solution → evidence |
+| `docs/figures/` | Every plot, regenerated from `results/` by `probes/make_figures.py` |
 | `docs/architecture.md` | Always-on deployment: gateway service, automations, sandbox, puller |
 | `docs/runbook.md` | Full reproduction walkthrough + the pitfall catalog |
 | `docs/openshell-feedback-draft.md` | OpenShell feedback answers (contest survey) |

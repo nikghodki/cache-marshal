@@ -4,7 +4,7 @@
 # libs it can already open, so missing trees (FFmpeg pulls ~40 libs deep)
 # require repeat rounds: resolve -> copy -> re-resolve -> repeat.
 set -u
-DGX2="nikghodki-dgx-2@10.100.136.2"
+DGX2="lab@10.100.136.2"
 SSHO="-o BatchMode=yes"
 mkdir -p /tmp/ninfer-syslibs
 

@@ -13,7 +13,7 @@ fi
 
 docker run -d --name sglang-lab --gpus all --ipc=host \
   -e HF_HUB_OFFLINE=1 -e TRANSFORMERS_OFFLINE=1 \
-  -v /home/nikghodki-dgx-2/.cache/huggingface/hub:/hf:ro \
+  -v /home/lab/.cache/huggingface/hub:/hf:ro \
   -p 10.100.136.2:8900:8800 \
   lmsysorg/sglang:latest \
   python3 -m sglang.launch_server \

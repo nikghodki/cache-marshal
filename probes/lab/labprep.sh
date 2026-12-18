@@ -19,10 +19,10 @@ docker info 2>/dev/null | sed -n '/Runtimes/,+2p' | head -4
 echo "== nvidia containers runtime present? =="
 command -v nvidia-container-runtime >/dev/null 2>&1 && echo yes || echo "nvidia-container-runtime not on PATH (check docker info above)"
 echo "== pack =="
-ls -la /home/nikghodki-dgx-2/.cache/huggingface/basalt/ 2>/dev/null | head -5
+ls -la /home/lab/.cache/huggingface/basalt/ 2>/dev/null | head -5
 echo "== prep lab dir =="
-mkdir -p /home/nikghodki-dgx-2/basalt-lab
-cd /home/nikghodki-dgx-2/basalt-lab
+mkdir -p /home/lab/basalt-lab
+cd /home/lab/basalt-lab
 if [ ! -f api_key ]; then openssl rand -hex 24 > api_key; chmod 600 api_key; echo "key generated"; else echo "key exists"; fi
 cat > config.json <<'CFG'
 {

@@ -15,7 +15,7 @@ Ground truth: usage.prompt_tokens_details.cached_tokens from each response,
 cross-checked against engine-log pp=<prompt>/<cached>c lines.
 
 Runs ON dgx-2 against 127.0.0.1:8300 (basalt-lab).
-Results: stdout (live), /home/nikghodki-dgx-2/basalt-lab/battery-results.json
+Results: stdout (live), /home/lab/basalt-lab/battery-results.json
 """
 import http.client
 import json
@@ -26,7 +26,7 @@ import time
 
 HOST, PORT = "127.0.0.1", 8300
 MODEL = "qwen4-nvfp4-lab"
-LABDIR = "/home/nikghodki-dgx-2/basalt-lab"
+LABDIR = "/home/lab/basalt-lab"
 
 WORDS = (
     "time year people world life way thing man woman child program system data network "

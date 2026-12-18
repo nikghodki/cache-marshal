@@ -106,9 +106,9 @@ def main():
     out["interleave"].append({"kind": "fresh-shared-prefix", "prompt": r[0],
                               "cached": r[1], "ratio": r[2], "wall": r[3]})
 
-    with open("/home/nikghodki-dgx/ninfer-retention-results.json", "w") as f:
+    with open("/home/lab/ninfer-retention-results.json", "w") as f:
         json.dump(out, f, indent=1)
-    print("saved /home/nikghodki-dgx/ninfer-retention-results.json", flush=True)
+    print("saved /home/lab/ninfer-retention-results.json", flush=True)
     print("DEEPDIVE-DONE", flush=True)
 
 

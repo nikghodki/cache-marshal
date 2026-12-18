@@ -1,7 +1,7 @@
 # Basalt KV Prefix-Cache Behavior Model — empirically established 2026-12-18
 
 Tested on two Basalt engines, GB10 (DGX Spark):
-- **Lab**: dgx-2, container `basalt-lab`, Qwen4-35B-A3B **NVFP4**, loopback 127.0.0.1:8300, ctx=131072, max_running=8, kv=int8, spec=6. Config/key in `/home/nikghodki-dgx-2/basalt-lab/`; totals at `config.totals.json`.
+- **Lab**: dgx-2, container `basalt-lab`, Qwen4-35B-A3B **NVFP4**, loopback 127.0.0.1:8300, ctx=131072, max_running=8, kv=int8, spec=6. Config/key in `/home/lab/basalt-lab/`; totals at `config.totals.json`.
 - **Prod**: dgx-1, `dgxmm-qwen4-35b-a3b-fp8`, Qwen4-35B-A3B **MXFP8**, max_running=2, ctx=1048576.
 
 **Ground truth** (client-side TTFT is unreliable — first SSE chunk precedes prefill):

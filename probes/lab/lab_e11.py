@@ -20,7 +20,7 @@ import time
 
 HOST, PORT = "127.0.0.1", 8300
 MODEL = "qwen4-nvfp4-lab"
-LABDIR = "/home/nikghodki-dgx-2/basalt-lab"
+LABDIR = "/home/lab/basalt-lab"
 
 WORDS = (
     "time year people world life way thing man woman child program system data network "

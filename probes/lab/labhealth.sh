@@ -17,11 +17,11 @@ if [ "$code" != "200" ]; then
   exit 1
 fi
 echo "== smoke completion =="
-KEY=$(cat /home/nikghodki-dgx-2/basalt-lab/api_key)
+KEY=$(cat /home/lab/basalt-lab/api_key)
 curl -s -m 90 http://127.0.0.1:8300/v1/chat/completions \
   -H "Authorization: Bearer $KEY" \
   -H "Content-Type: application/json" \
   -d '{"model":"qwen4-nvfp4-lab","messages":[{"role":"user","content":"Reply ok only."}],"max_tokens":8}' | head -c 500
 echo
 echo "== totals file on host =="
-ls -la /home/nikghodki-dgx-2/basalt-lab/ | grep -i total || echo "(no totals file yet)"
+ls -la /home/lab/basalt-lab/ | grep -i total || echo "(no totals file yet)"

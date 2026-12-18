@@ -8,7 +8,7 @@ E12c: minimal warming keeper (system message only): does a NEW conversation
       still hit it at +30s and +150s idle? Keeper memory cost vs the savings.
 
 Runs ON dgx-2 against 127.0.0.1:8300 (basalt-lab).
-Results: stdout + /home/nikghodki-dgx-2/basalt-lab/e12-results.json
+Results: stdout + /home/lab/basalt-lab/e12-results.json
 """
 import http.client
 import json
@@ -18,7 +18,7 @@ import time
 
 HOST, PORT = "127.0.0.1", 8300
 MODEL = "qwen4-nvfp4-lab"
-LABDIR = "/home/nikghodki-dgx-2/basalt-lab"
+LABDIR = "/home/lab/basalt-lab"
 
 WORDS = (
     "time year people world life way thing man woman child program system data network "

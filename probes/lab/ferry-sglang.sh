@@ -7,7 +7,7 @@ set -x
 echo SAVE-START $(date -u +%FT%TZ)
 docker save lmsysorg/sglang:latest -o /tmp/sglang-lab.tar
 echo SAVE-DONE $(stat -c%s /tmp/sglang-lab.tar) $(date -u +%FT%TZ)
-ssh -o BatchMode=yes nikghodki-dgx-2@10.100.136.2 docker load < /tmp/sglang-lab.tar
+ssh -o BatchMode=yes lab@10.100.136.2 docker load < /tmp/sglang-lab.tar
 echo LOAD-DONE $(date -u +%FT%TZ)
 rm -f /tmp/sglang-lab.tar
 echo FERRY-COMPLETE

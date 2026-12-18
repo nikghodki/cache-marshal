@@ -21,7 +21,7 @@ if [ -z "$SB" ]; then
     exit 0
 fi
 PHASE=$(openshell sandbox list 2>/dev/null | awk -v n="$SB" '$1==n {print $NF}' | head -1)
-DEST="/home/nikghodki-dgx/.openclaw/workspace-marshal/marshal"
+DEST="/home/lab/.openclaw/workspace-marshal/marshal"
 mkdir -p "$DEST"
 
 pulled=0
