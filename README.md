@@ -1,8 +1,9 @@
 # Cache Marshal
 
-An OpenClaw agent that tends the KV prefix cache of a local Basalt inference
-engine — always-on, inside an OpenShell sandbox, measuring everything through
-the engine's own counters, and physically unable to reach anything else.
+An OpenClaw agent that tends the KV prefix cache of local inference engines —
+validated on **six** (Basalt, vLLM, NInfer, llama.cpp, Ollama, SGLang) —
+always-on, inside an OpenShell sandbox, measuring everything through each
+engine's own ground truth, and physically unable to reach anything else.
 
 **What you get, measured on real hardware:**
 
@@ -12,33 +13,42 @@ the engine's own counters, and physically unable to reach anything else.
   150 s+ idle.
 - Dead conversations stop squatting on cache — **9.4 MiB per 1K tokens** held
   (a 43K-token conversation ≈ 400 MiB after it ends) — reclaimed and reported.
-- Sub-agent forks inherit **99.4%** of the parent's context.
+- Sub-agent forks inherit **99.4%** of the parent's context (Basalt).
 - The operator can't be prompt-injected into touching prod: the agent's only
   network exit is one engine, kernel-enforced. Demonstrated: an injected
   `curl https://example.com` died with exit 7 inside the sandbox, got logged
   with its evidence, and the agent carried on with its job.
-- A fleet finding you can act on: **retention capacity ≈ the engine's
-  `max_running` slot count** — interleave more conversations than slots and
-  the cache LRU-thrashes (everything misses, even 1.5 s continuations). An
-  engine running 2 slots caches only the last ~2 conversations.
+- A fleet finding you can act on: on Basalt, **retention capacity ≈ the
+  engine's `max_running` slot count** — interleave more conversations than
+  slots and the cache LRU-thrashes (everything misses, even 1.5 s
+  continuations). An engine running 2 slots caches only the last ~2
+  conversations.
+- **The engines disagree about what a "cache hit" is.** Basalt matches whole
+  messages within retained conversations (stateless one-shot repeats hit 0%);
+  vLLM, NInfer, llama.cpp, Ollama, and SGLang hash content globally (identical
+  one-shots hit 99%+). Same agent, same battery, six different truth surfaces.
 
 Everything here was measured on two NVIDIA DGX Spark nodes (GB10, 128 GB
-unified memory): Basalt engine v0.7.2, OpenClaw 2026.12.15, OpenShell 0.1.12.
-No number is estimated — every claim links to a probe script and raw results.
+unified memory): OpenClaw 2026.12.15, OpenShell 0.1.12, and six serving
+engines. The same agent and the same probe battery ran against all of them;
+each engine's semantics are mapped with engine-side evidence in
+[docs/portability.md](docs/portability.md). No number is estimated — every
+claim links to a probe script and raw results.
 
 ## Layout
 
 | Path | What |
 | --- | --- |
-| `docs/cache-behavior-model.md` | The KV-cache behavior map (E1–E12, S1–S3 experiments) — the knowledge the Marshal acts on |
+| `docs/cache-behavior-model.md` | The Basalt KV-cache behavior map (E1–E12, S1–S3 experiments) |
+| `docs/portability.md` | **Validated behavior matrix across six engines** + porting checklist |
 | `docs/architecture.md` | Always-on deployment: gateway service, automations, sandbox, puller |
 | `docs/runbook.md` | Full reproduction walkthrough + the pitfall catalog |
 | `docs/openshell-feedback-draft.md` | OpenShell feedback answers (contest survey) |
-| `probes/` | Experiment scripts — `p1_*` (prod engine), `lab/` (battery E9–E12, S1–S3) |
-| `marshal/` | The agent: role docs, tools (metrics/keeper/probe/budget), artifact puller |
+| `probes/` | Experiment scripts — `p1_*` (prod engine), `lab/` (batteries, setup, multi-engine tooling) |
+| `marshal/` | The agent: role docs, tools (metrics/keeper/probe/budget — engine-family aware), artifact puller |
 | `policy/openshell-policy.yaml` | Sandbox policy: filesystem roots + single-engine network rule |
 | `sandbox-image/Dockerfile.os` | Derived sandbox image (pre-creates `/sandbox` + `/agent`) |
-| `results/` | Raw JSON results + a sample decision log |
+| `results/` | Raw JSON results per engine/battery + a sample decision log |
 | `demo/video-script.md` | Demo video script + capture runbook |
 | `SUBMISSION.md` | DEV post draft for the OpenClaw Challenge: Round 2 |
 
@@ -57,19 +67,22 @@ Full walkthrough in `docs/runbook.md`. The short version:
    mirror, policy: <path>}`.
 5. Run the gateway as a systemd user service; add two automations:
    `keeper-refresh` (agent job, every 10m) and `artifact-pull` (command job).
-6. Point the tools at any Basalt-class engine (`MARSHAL_ENGINE`), or adapt
-   the four stdlib-only tools to your engine's metrics endpoint.
+6. Point the tools at **any OpenAI-compatible engine** via `MARSHAL_ENGINE`
+   (six validated — see `docs/portability.md`), then run the battery once to
+   map that engine's semantics before trusting the keeper.
 
 ## Honest scope
 
 - Gains are scale-dependent. A healthy single conversation already gets ~99.5%
   from the engine; the Marshal's wins compound with many sessions, large tool
   prompts, sub-agents, and load.
-- The engine exposes no runtime pin/evict API. The Marshal works at the
-  conversation level — warm, retire, sequence, explain. Policy, not surgery.
-- Verified on Basalt v0.7.2 / GB10. Message-granular matching and
-  slot-count retention are Basalt behaviors; other engines may differ. The
-  probe suite in `probes/` is the tool to find out which.
+- The engine exposes no runtime pin/evict API (Basalt; the others vary). The
+  Marshal works at the conversation level — warm, retire, sequence, explain.
+  Policy, not surgery.
+- The behavior model is per-engine. Message-granular matching and slot-count
+  retention are *Basalt* behaviors; the other five engines differ (some
+  fundamentally). The probe suite in `probes/` rebuilds the map for a new
+  engine in minutes — that's the deliverable, not any single engine's numbers.
 
 ## License
 

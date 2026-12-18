@@ -14,7 +14,7 @@ fi
 docker run -d --name sglang-lab --gpus all --ipc=host \
   -e HF_HUB_OFFLINE=1 -e TRANSFORMERS_OFFLINE=1 \
   -v /home/nikghodki-dgx-2/.cache/huggingface/hub:/hf:ro \
-  -p 10.100.136.2:8800:8800 \
+  -p 10.100.136.2:8900:8800 \
   lmsysorg/sglang:latest \
   python3 -m sglang.launch_server \
     --model-path /hf/models--Qwen--Qwen3-8B/snapshots/b968826d9c46dd6066d109eabc6255188de91218 \

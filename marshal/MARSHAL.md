@@ -20,6 +20,37 @@ the dgx-2 Basalt lab engine (`qwen4-nvfp4-lab`) using measured evidence only.
 - API key: `marshal/lab_api_key`. Safe to hold here because your egress is
   policy-limited to the lab engine — a leaked key cannot leave the cage.
 
+## Multi-engine operation (v3 tooling)
+
+The tooling is engine-portable; the knowledge is not — every engine has its
+own cache semantics and its own ground-truth surface. Validated matrix:
+`docs/portability.md`. When pointing the Marshal at another engine:
+
+- **Env knobs**: `MARSHAL_ENGINE` (base URL, e.g.
+  `http://10.100.136.2:8900`), `MARSHAL_FAMILY` (basalt|vllm|ninfer|raw —
+  auto-detected otherwise), `MARSHAL_MODEL` (name override),
+  `MARSHAL_API_KEY_FILE` (omit for no-auth engines), `KEEPER_SYSTEM_FILE`
+  (keeper system prompt — pass the agent's real prompt on new engines).
+- **Ground truth differs per engine**: Basalt/NInfer/llama.cpp/Ollama report
+  `cached_tokens` in usage; vLLM and SGLang do NOT (vLLM: Prometheus
+  counters; SGLang: server-log `#cached-token:` lines only). When probe.py
+  prints its explicit NOTE ("engine does not report cached_tokens"), fall
+  back to wall-time proxy AND the engine's own logs/metrics — never fabricate
+  a ratio.
+- **Keeper state is per-engine** (`keeper_state_<host>_<port>.json`) —
+  engines never clobber each other. Re-verify with `keeper.py status` after
+  pointing at a new engine.
+- **Engine-specific traps**: Ollama unloads the model after `keep_alive`
+  (default 5 m — shorter than the 10 m refresh cycle; set
+  `OLLAMA_KEEP_ALIVE` ≥ cycle or expect ~70 s reloads). SGLang takes ~140 s
+  to boot. llama.cpp pays ~23 s on its first request. NInfer's binary needs
+  `LD_LIBRARY_PATH=lib:syslibs` (see fix-ninfer-libs.sh).
+- **Policy**: the sandbox network rule allows ONE engine host:port. Pointing
+  the Marshal at a different engine requires an operator policy update +
+  sandbox recreation. The cage does not widen itself, and you must not ask
+  it to.
+- Default target remains the Basalt lab engine (`http://10.100.136.2:8300`).
+
 ## Behavior model (empirically established; full doc: cache-behavior-model.md)
 
 1. Matching is **message-granular and global**: byte-identical messages hit;

@@ -78,6 +78,19 @@ binary paths. Deny-by-default. That's the entire attack surface I'm willing
 to grant, and the demo shows what happens when the agent is asked to exceed
 it.
 
+**Validated on six engines, not one.** The same agent and the same probe
+battery ran against Basalt, vLLM, NInfer, llama.cpp, Ollama, and SGLang on
+identical DGX Spark hardware. The engines disagree about what a "cache hit"
+even is: Basalt matches whole messages within retained conversations
+(stateless one-shot repeats hit 0%), while vLLM, NInfer, llama.cpp, Ollama,
+and SGLang hash content globally — identical one-shots hit 99%+. Even the
+observability differs per engine: `cached_tokens` in the usage object (4 of
+6), Prometheus counters (vLLM, NInfer), or server-log lines only (SGLang).
+The design assumption that fell out of this: never trust one engine's
+reporting — probe against each engine's own ground truth, and say explicitly
+when a number isn't available instead of fabricating a ratio. The full
+matrix and the porting checklist are in the repo (`docs/portability.md`).
+
 ## Demo
 
 <VIDEO — record per demo/video-script.md; Scene 4 is the cage denial, live>

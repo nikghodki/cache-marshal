@@ -1,0 +1,42 @@
+{
+ "engine": "http://10.100.136.2:8600",
+ "model": "qwen4-35b-a3b",
+ "probes": {
+  "pair_cold": {
+   "prompt": 2148,
+   "cached": 0,
+   "wall": 0.33,
+   "ratio": 0.0
+  },
+  "pair_identical_2s": {
+   "prompt": 2148,
+   "cached": 2142,
+   "wall": 0.07,
+   "ratio": 0.997
+  },
+  "cont_t1": {
+   "prompt": 2033,
+   "cached": 0,
+   "wall": 0.41,
+   "ratio": 0.0
+  },
+  "cont_t2": {
+   "prompt": 2054,
+   "cached": 2027,
+   "wall": 0.11,
+   "ratio": 0.987
+  },
+  "shared_holder": {
+   "prompt": 1677,
+   "cached": 0,
+   "wall": 0.31,
+   "ratio": 0.0
+  },
+  "shared_fresh_t1": {
+   "prompt": 1677,
+   "cached": 1659,
+   "wall": 0.08,
+   "ratio": 0.989
+  }
+ }
+}

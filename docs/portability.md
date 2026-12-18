@@ -7,17 +7,17 @@ Ubuntu 24.04, driver 580.178.04, kernel 7.0.0-1025-nvidia) on 2026-12-18.
 
 ## Validated matrix (measured, not inferred)
 
-| Behavior | Basalt v0.7.2 | vLLM v0.35.0 | NInfer (spark build) | llama.cpp server-cuda | Ollama (llamacpp runner) | SGLang |
+| Behavior | Basalt v0.7.2 | vLLM v0.35.0 | NInfer (spark build) | llama.cpp server-cuda | Ollama (llamacpp runner) | SGLang latest |
 | --- | --- | --- | --- | --- | --- | --- |
 | Model | Qwen4-35B-A3B NVFP4 | Qwen3-8B | Qwen4-35B-A3B (.ninfer, fp8 KV) | Inkling-2-Mini IQ4_NL GGUF | same GGUF via Ollama | Qwen3-8B |
-| Identical one-shot repeat | **0c — conversation-scoped** | hit (Prom counters; no usage field) | **0.997** | **0.998** | **0.998** | pending |
-| Continuation (growing history) | 0.996 | hit | 0.987 | 0.990 | 0.990 | pending |
-| Cross-conversation shared prefix | 93–99% (retention-dependent) | hit | 0.989 | 0.992 | 0.992 | pending |
-| `cached_tokens` in usage | yes | **no** | yes | yes | yes | pending |
-| Engine-side ground truth | engine.log `pp=/c=` + `/metrics` JSON | Prometheus `/metrics` | serve log + `ninfer:*` metrics | server log (`/metrics` → 501) | `ollama ps` + logs | `/metrics` (Prometheus) |
-| Cold start | ~1–2 s | ~1.4 s | ~0.35 s | 23.5 s first / ~1.8 s after | 70.7 s (model load) | pending |
-| Warm wall | 0.16–0.36 s | 0.59 s | 0.08–0.13 s | 0.27–0.38 s | 0.29–0.38 s | pending |
-| Warming keeper | ✓ 0.993 | n/a (APC native) | ✓ 0.993 | n/a (APC-like native) | keep_alive caveat | pending |
+| Identical one-shot repeat | **0c — conversation-scoped** | hit (Prom counters; no usage field) | **0.997** | **0.998** | **0.998** | **0.9995** (log-verified) |
+| Continuation (growing history) | 0.996 | hit | 0.987 | 0.990 | 0.990 | **0.991** |
+| Cross-conversation shared prefix | 93–99% (retention-dependent) | hit | 0.989 | 0.992 | 0.992 | **0.994** |
+| `cached_tokens` in usage | yes | **no** | yes | yes | yes | **no** |
+| Engine-side ground truth | engine.log `pp=/c=` + `/metrics` JSON | Prometheus `/metrics` | serve log + `ninfer:*` metrics | usage + server log (`/metrics` → 501) | usage + `ollama ps` | **server log `#cached-token:`** (`/metrics` → 404) |
+| Cold start | ~1–2 s | ~1.4 s | ~0.35 s | 23.5 s first / ~1.8 s after | 70.7 s (model load) | ~1.0 s (2K prompt); **140 s to healthy at boot** |
+| Warm wall | 0.16–0.36 s | 0.59 s | 0.08–0.13 s | 0.27–0.38 s | 0.29–0.38 s | 0.60–0.62 s |
+| Warming keeper | ✓ 0.993 | n/a (APC native) | ✓ 0.993 | n/a (APC-like native) | keep_alive caveat | n/a (radix native) |
 
 ## Per-engine notes (what the battery actually showed)
 
@@ -65,8 +65,18 @@ places). Ollama-specific: model **unloads after `keep_alive` (default 5 m)**
 Residency: 21 GB @ 100% GPU, 256K ctx configured. Import path: Modelfile
 `FROM` a local GGUF mount (no registry needed — dgx-2 egress is unreliable).
 
-### SGLang
-Results pending (image ferry + GB10 runtime validation in progress).
+### SGLang — radix attention, log-only observability
+Booted on GB10 from the arm64 image (NVIDIA entrypoint image; ~140 s to
+healthy — weights + graph capture). Radix cache hits everything: identical
+one-shot **99.95%** (`#new-token: 1, #cached-token: 2133`), continuation
+99.1%, cross-conversation shared prefix 99.4%. But the OpenAI layer emits no
+`cached_tokens` and `/metrics` is **404** — the only ground truth is the
+server log's per-batch `#cached-token:` lines. Wall-time proxies *understate*
+it here: a cold 2K-token prefill is already ~1 s on Qwen3-8B, so the
+1.02 s → 0.62 s delta hides a 99%+ hit. Porting lesson: some engines expose
+truth only through logs — the battery must degrade gracefully (it does:
+explicit NOTE, never a fabricated ratio), and the operator must know which
+surface to trust per engine.
 
 ## Porting checklist (new engine)
 
@@ -98,7 +108,9 @@ decision-log discipline, the always-on architecture (gateway + automations +
 puller).
 
 **Doesn't transfer:** the behavior model (every engine has its own rules —
-three different cache designs showed up in one afternoon), tuning constants
+five distinct cache designs showed up in one afternoon: message-granular
+retention, block-hash APC, checkpoint reuse, slot-KV, radix tree), tuning
+constants
 (granularity floors, refresh intervals, budget floors), and the ground-truth
 surface (engine logs vs Prometheus vs usage fields — the Marshal must know
 which to trust per engine).

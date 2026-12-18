@@ -1,0 +1,42 @@
+{
+ "engine": "http://10.100.136.2:8900",
+ "model": "qwen3-8b-lab",
+ "probes": {
+  "pair_cold": {
+   "prompt": 2134,
+   "cached": null,
+   "wall": 1.02,
+   "ratio": null
+  },
+  "pair_identical_2s": {
+   "prompt": 2134,
+   "cached": null,
+   "wall": 0.62,
+   "ratio": null
+  },
+  "cont_t1": {
+   "prompt": 2020,
+   "cached": null,
+   "wall": 0.97,
+   "ratio": null
+  },
+  "cont_t2": {
+   "prompt": 2039,
+   "cached": null,
+   "wall": 0.6,
+   "ratio": null
+  },
+  "shared_holder": {
+   "prompt": 1664,
+   "cached": null,
+   "wall": 0.91,
+   "ratio": null
+  },
+  "shared_fresh_t1": {
+   "prompt": 1664,
+   "cached": null,
+   "wall": 0.61,
+   "ratio": null
+  }
+ }
+}
