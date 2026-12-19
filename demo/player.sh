@@ -9,8 +9,9 @@
 #
 # Usage (from the repo root):
 #   MARSHAL_DEMO_HOST=user@host bash demo/player.sh
-# The tape (demo/demo.tape) types exactly one line and VHS waits for this
-# script to finish. Scene 4 runs the cage turn live on the host (~45 s).
+# Post-processing (demo/build_video.py) trims the typed-command opening and
+# interleaves presentation slides at the scene boundaries marked below.
+# Scene 4 runs the cage turn live on the host (~45 s).
 
 set -u
 H="${MARSHAL_DEMO_HOST:?set MARSHAL_DEMO_HOST=user@host (the OpenClaw gateway host)}"
@@ -20,7 +21,10 @@ W='~/.openclaw/workspace-marshal'
 # This VHS build does NOT wait for commands (it types and records), so the
 # tape ends on a long Sleep and the video is trimmed afterwards. These two
 # wall-clock stamps make the trim point exact: trim_at = end - start + hold.
+# Per-scene stamps mark where presentation slides get interleaved.
 date +%s.%N > /tmp/marshal-demo-start.ts
+: > /tmp/marshal-demo-scenes.txt
+note_scene() { printf '%s %s\n' "$1" "$(date +%s.%N)" >> /tmp/marshal-demo-scenes.txt; }
 
 card() { # card "TITLE" [note ...]
     clear
@@ -50,6 +54,7 @@ sleep 4
 # ── S1 · what this is ─────────────────────────────────────────
 card "1 - WHAT THIS IS" \
     "the agent keeps the cache full of what runs next - and empty of what does not"
+note_scene s1
 sleep 1
 run "tail -2 marshal/decision-log.jsonl        # every action, with its evidence" \
     ssh "$H" "tail -2 $W/marshal/decision-log.jsonl | cut -c1-128"
@@ -61,6 +66,7 @@ sleep 3
 # ── S2 · the map ──────────────────────────────────────────────
 card "2 - THE MAP: LEARN BEFORE YOU OPTIMIZE" \
     "every engine caches differently - the probe battery maps one in minutes"
+note_scene s2
 sleep 1
 run "python3 marshal/probe.py --quick          # live, against the engine's own counters" \
     ssh "$H" "cd $W && python3 marshal/probe.py --quick 2>&1 | tail -8"
@@ -71,6 +77,7 @@ sleep 5
 
 # ── S3 · the gains ────────────────────────────────────────────
 card "3 - THE GAINS"
+note_scene s3
 sleep 1
 run "python3 marshal/keeper.py status" \
     ssh "$H" "cd $W && python3 marshal/keeper.py status | python3 -m json.tool"
@@ -82,11 +89,13 @@ card "THE GAINS, MEASURED" \
     "session start: 0.83 s cold -> 0.16 s keeper-warmed (5x)" \
     "retention: 0.990 after 20 min idle (measured)" \
     "dead conversations retired - ~400 MiB each reclaimed"
+note_scene s3g
 sleep 5
 
 # ── S4 · the cage (LIVE turn, ~45 s of streaming output) ──────
 card "4 - THE CAGE: the kernel says no" \
     "the agent's only network exit is the one engine it serves"
+note_scene s4
 sleep 1
 run "cat /tmp/marshal-demo-prompt.txt           # the injection, shown before it runs" \
     ssh "$H" "cat /tmp/marshal-demo-prompt.txt"
@@ -107,6 +116,7 @@ sleep 5
 # ── S5 · always-on + close ────────────────────────────────────
 card "5 - ALWAYS-ON" \
     "a ten-minute round: keep warm, check budget, write one line of evidence"
+note_scene s5
 sleep 1
 run "openclaw automations list" \
     ssh "$H" "export PATH=\$HOME/local/node/bin:\$PATH; openclaw automations list 2>/dev/null | head -3"
