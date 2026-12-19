@@ -3,16 +3,17 @@
 # The whole show is ONE orchestrated command: demo/player.sh clears the
 # screen, prints styled scene cards, echoes each real command as a clean
 # "$ ..." line, and streams genuine output (scene 4 runs the cage turn
-# live, ~45 s). VHS waits for the command to finish, then holds the end
-# card — so the only command line ever visible on screen is the one below.
+# live, ~45 s). demo/build_video.py then trims the typed-command opening
+# (frame 0 becomes the first slide) and interleaves the presentation
+# slides at the scene stamps — so ZERO command lines are visible in the
+# final video.
 #
-# Render (this VHS build does not wait for commands — the tape ends on a long
-# Sleep and the video is trimmed to the end card afterwards; player.sh writes
-# wall-clock start/end stamps to /tmp/marshal-demo-{start,end}.ts for the trim):
-#   rm -f /tmp/marshal-demo-*.ts
+# Render (this VHS build does NOT wait for commands — the tape ends on a
+# long Sleep; player.sh writes wall-clock start/scene/end stamps to
+# /tmp/marshal-demo-*.ts for the trim and slide boundaries):
+#   rm -f /tmp/marshal-demo-*.ts /tmp/marshal-demo-scenes.txt
 #   MARSHAL_DEMO_HOST=user@host vhs demo/demo.tape
-#   # trim: trim_at=$(echo "$(cat /tmp/marshal-demo-end.ts) - $(cat /tmp/marshal-demo-start.ts) + 5" | bc)
-#   ffmpeg -i demo/demo.mp4 -t "$trim_at" -c copy demo/demo.trimmed.mp4 && mv demo/demo.trimmed.mp4 demo/demo.mp4
+#   python3 demo/build_video.py
 
 Output "demo/demo.mp4"
 Set FontSize 20
