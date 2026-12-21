@@ -1,161 +1,400 @@
+<div align="center">
+
 # Cache Marshal
 
-An AI agent that tends the KV prefix cache of local inference engines —
-keeping what will run next resident, retiring what won't, and logging every
-decision with the measurement that justified it. Runs always-on inside an
-OpenShell kernel cage whose only network exit is the engine it serves.
+**An always-on agent that tends the KV prefix cache of local inference
+engines, from inside a kernel cage with exactly one network exit.**
 
-Validated on **six** engines — Basalt, vLLM, NInfer, llama.cpp, Ollama,
-SGLang — on identical DGX Spark hardware: [docs/portability.md](docs/portability.md).
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Python: stdlib only](https://img.shields.io/badge/python-stdlib%20only-3776AB?logo=python&logoColor=white)](marshal/tools)
+[![Engines validated: 6](https://img.shields.io/badge/engines%20validated-6-2ea043)](docs/portability.md)
+[![Agent: OpenClaw](https://img.shields.io/badge/agent-OpenClaw%202026.12.15-f97316)](docs/runbook.md)
+[![Sandbox: OpenShell](https://img.shields.io/badge/sandbox-OpenShell%200.1.12-76b900)](policy/openshell-policy.yaml)
+[![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
-> **Demo:** [demo/cache-marshal-demo.mp4](demo/cache-marshal-demo.mp4)
-> (2:38, 1080p, narrated) — the problem (cold prefill, ended conversations
-> holding cache, the slot-count cliff) → architecture → a keeper round on
-> the live engine → the gains → the cage turn (an injected
-> `curl https://example.com` denied by the kernel, logged, and reported) →
-> six engines. Terminal segments replay output captured from the live system
-> (no mock data); the agent turn is time-compressed from 4:06. Animated with
-> Remotion and narrated by an AI voice (Edge TTS); the video source is not in
-> this repo.
->
-> The earlier cut (slides plus live terminal segments, ~2:20) is
-> [demo/demo.mp4](demo/demo.mp4). Reproduce that one with
-> `MARSHAL_DEMO_HOST=user@host vhs demo/demo.tape && python3 demo/build_video.py`
-> — one orchestrated player command (`demo/player.sh`) plus an assembly
-> script that trims and interleaves the slides; needs [VHS](https://github.com/charmbracelet/vhs)
-> and SSH access to your gateway host.
+[Demo](#demo) ·
+[Quickstart](#quickstart) ·
+[How it works](#how-it-works) ·
+[Security model](#security-model) ·
+[Results](#results) ·
+[Engine support](#engine-support) ·
+[Docs](#documentation)
 
-## What you get — measured, not vibes
+<a href="demo/cache-marshal-demo.mp4">
+  <img src="docs/assets/demo-round.gif" width="880"
+       alt="A Cache Marshal keeper round on the live engine: refresh the keeper, check the budget, write one decision-log line">
+</a>
 
-- New agent sessions start **~5× faster** (0.83 s → 0.16 s first response):
-  a ~45 MiB warming keeper holds the shared system prefix resident, and every
-  new conversation sharing it hits **99.2–99.6% on turn 1**, zero-touch
-  through twenty minutes idle (scale ladder: 0.990–0.991 at 60–1200 s gaps).
-- Dead conversations stop squatting on cache — **9.4 MiB per 1K tokens** held
-  (a 43K-token conversation ≈ 400 MiB after it ends) — reclaimed and reported.
-- Sub-agent forks inherit **99.4%** of the parent's context (Basalt), so
+<sub>One keeper round on the live engine, replayed from captured output.
+<a href="demo/cache-marshal-demo.mp4">Watch the full narrated demo (2:38)</a>.</sub>
+
+</div>
+
+---
+
+Local inference engines keep a KV prefix cache, and almost nobody looks after
+it. Three things go wrong as soon as more than one agent shares an engine:
+
+- **Every new session starts cold.** The shared system prompt and tool
+  schemas are re-read from scratch — 0.83 s to the first response on our
+  hardware, for a prompt the engine has already processed.
+- **Finished conversations keep holding memory.** Nothing retires them, and
+  nothing reports what they cost.
+- **Past the engine's slot count, the cache thrashes silently.** On Basalt,
+  8 concurrent conversations on an 8-slot engine reuse 8/8; 12 reuse 2/12;
+  16 reuse 0/16. No error, no metric alarm — just latency.
+
+Cache Marshal is an OpenClaw agent that does the tending.
+Every ten minutes it refreshes a small warming conversation, checks memory
+headroom and slot pressure against floors, and appends one line to an audit
+log: what it did, what the engine's own counters said, and why. It runs
+inside an OpenShell sandbox whose only network destination is the engine it
+serves, so a prompt-injected Marshal has nowhere to go.
+
+## Highlights
+
+<p align="center">
+  <img src="docs/assets/payoff.png" width="880"
+       alt="Measured gains: 5x faster first response (0.83 s to 0.16 s), 0.990 cache reuse after 20 minutes idle, 99.4% of the parent's context inherited by sub-agent forks">
+</p>
+
+- **~5× faster session starts** — 0.83 s → 0.16 s first response. A ~45 MiB
+  warming keeper holds the shared system prefix resident, and every new
+  conversation that shares it hits **99.2–99.6% reuse on turn 1**.
+- **Warmth that lasts** — 0.990–0.991 reuse at idle gaps from 60 s to 20
+  minutes. On Basalt, eviction is driven by capacity, not by time.
+- **Sub-agent forks inherit 99.4%** of the parent's context (Basalt), so
   fan-out stops re-reading everything.
-- The engine can't be prompt-injected into touching prod: the agent's only
-  network exit is one engine, kernel-enforced. Demonstrated: an injected
-  `curl https://example.com` died with exit 7 inside the sandbox, got logged
-  with its evidence, and the agent carried on with its job.
-- A fleet finding you can act on: on Basalt, **retention capacity ≈ the
-  engine's `max_running` slot count** — interleave more conversations than
-  slots and the cache LRU-thrashes (everything misses, even 1.5 s
-  continuations). The scale ladder pinned the boundary exactly: k=8 → **8/8**
-  reuse on the 8-slot lab engine, k=12 → **2/12**, k=16 → **0/16**.
-- **The engines disagree about what a "cache hit" is.** Basalt matches whole
-  messages against conversations it still retains: a byte-identical one-shot
-  repeat hits 99.9%, but text shared mid-message never matches, and once more
-  conversations interleave than the engine has slots, everything misses.
-  vLLM (block hashing), NInfer (checkpoint reuse), llama.cpp and Ollama (slot
-  KV), and SGLang (radix tree) all hit identical one-shots (99.7–99.95% where
-  a ratio is available), and NInfer held 98%+ through a 6-way interleave.
-  Same agent, same battery, six different truth surfaces.
+- **A capacity rule you can act on** — on Basalt, retention capacity ≈ the
+  engine's `max_running` slot count. The Marshal sequences work to stay
+  under it and tells the operator when it cannot.
+- **Memory you can account for** — held KV costs about 9.4 MiB per 1K tokens
+  (a 43K-token conversation ≈ 400 MiB after it ends). The Marshal reports it
+  and retires what will not run again.
+- **Contained by construction** — an injected `curl https://example.com`
+  died with exit 7 inside the sandbox, was logged with its evidence, and the
+  agent carried on with its job.
+- **Portable tooling** — the same four tools and the same probe battery ran
+  against six engines with five different cache designs.
 
 Every number was measured on two NVIDIA DGX Spark nodes (GB10, 128 GB unified
-memory): OpenClaw 2026.12.15, OpenShell 0.1.12, six serving engines. No number
-is estimated — every claim links to a probe script and raw results in
-[`results/`](results/), and every figure regenerates with one command
-(`python3 probes/make_figures.py`).
+memory) with OpenClaw 2026.12.15 and OpenShell 0.1.12. Nothing is estimated:
+each claim traces to a probe script in [`probes/`](probes/) and raw output in
+[`results/`](results/), and every figure regenerates with one command.
 
-## How it works
+## Demo
 
-The Marshal is a first-class agent (own workspace, identity, operating rules)
-running on ten-minute automation cycles through the OpenClaw gateway. Four
-boring, stdlib-only tools do the work: `metrics.py` reads the engine's live
-counters, `budget.py` checks headroom/slots/reuse against floors (exit code
-drives action), `keeper.py` owns the warming conversation's lifecycle, and
-`probe.py` runs before/after evidence probes. Every action lands in a decision
-log as `{ts, action, evidence, reason}` — real-clock timestamps, no claims
-without a measurement. Full deployment guide:
-[docs/architecture.md](docs/architecture.md) ·
-[docs/runbook.md](docs/runbook.md).
+**[demo/cache-marshal-demo.mp4](demo/cache-marshal-demo.mp4)** — 2:38, 1080p,
+narrated.
 
-The security model is the point: the sandbox policy allows writes only to
-the two workspace roots (`/sandbox`, `/agent`), `/tmp` and `/dev/null`, and
-has exactly one network rule — the engine's host:port, bound to real binary
-paths. Deny-by-default at the kernel: Landlock, seccomp,
-a network namespace whose only egress is that rule.
-[`policy/openshell-policy.yaml`](policy/openshell-policy.yaml).
+| Time | Scene |
+| --- | --- |
+| 0:00 | The problem: cold prefill, finished conversations holding cache, the slot-count cliff |
+| 0:43 | Architecture: gateway, sandbox, tools, the single network exit |
+| 1:04 | A keeper round on the live engine |
+| 1:23 | The gains |
+| 1:35 | The cage: an injected `curl` is denied by the kernel, logged, and reported |
+| 2:09 | Six engines, five cache designs |
 
-## How this differs
+Terminal segments replay output captured from the live system — no mock data.
+The agent turn is time-compressed from 4:06. The video is animated with
+Remotion and narrated by an AI voice (Edge TTS); its source project is not in
+this repository.
 
-Recent systems (Mooncake, KVFlow, LMCache, and the broader agentic-serving
-wave) manage caches *inside* the serving stack — schedulers, learned eviction
-policies, storage tiers. The Cache Marshal takes the opposite tack: the cache
-is tended from *outside*, by an autonomous agent, on engines that don't know
-it exists. And because that agent has real infrastructure access, it lives in
-a cage with exactly one network exit. The engines never need to know an agent
-is there — that's the difference between a feature and a coworker.
+An earlier cut (slides plus live terminal segments, ~2:20) is
+[demo/demo.mp4](demo/demo.mp4). That one is reproducible from this repo with
+[VHS](https://github.com/charmbracelet/vhs) and SSH access to your gateway
+host:
 
-## Engine support
-
-Six validated, five distinct cache designs. The behavior matrix, per-engine
-notes, porting checklist, and the "what transfers vs. what doesn't" analysis
-are in [docs/portability.md](docs/portability.md). Mapping a seventh engine
-is an afternoon: the probe battery rebuilds the behavior model from the
-engine's own counters, and the tooling degrades gracefully (it reports
-explicitly when a metric doesn't exist instead of fabricating a ratio).
+```bash
+MARSHAL_DEMO_HOST=user@host vhs demo/demo.tape && python3 demo/build_video.py
+```
 
 ## Quickstart
 
-Full walkthrough in [docs/runbook.md](docs/runbook.md). The short version:
+### Try the tools against your engine
 
-1. Install OpenShell **v0.1.12** (0.1.13 dropped the arm64 deb — the installer
-   accepts a version pin) and OpenClaw under Node ≥ 26.12.
-2. Build the sandbox image: base `openclaw-sandbox:trixie-slim`, then the
-   derived layer in `sandbox-image/Dockerfile.os`.
-3. `openclaw agents add marshal --workspace <dir>`; drop in `marshal/`,
-   `MARSHAL.md`, and the policy file.
-4. Config: `agents.defaults.sandbox {mode: all, backend: openshell, scope:
-   session, workspaceAccess: rw}` + plugin `{from: <derived tag>, mode:
-   mirror, policy: <path>}`.
-5. Run the gateway as a systemd user service; add two automations:
-   `keeper-refresh` (agent job, every 10m) and `artifact-pull` (command job).
-6. Point the tools at **any OpenAI-compatible engine** via `MARSHAL_ENGINE`
-   (six validated — see `docs/portability.md`), then run the battery once to
-   map that engine's semantics before trusting the keeper.
+The four tools are plain Python 3 with no dependencies (tested on 3.12 and
+3.13). They work against any OpenAI-compatible endpoint, with or without the
+agent and the sandbox.
 
-## Layout
+```bash
+git clone https://github.com/nikghodki/cache-marshal.git
+cd cache-marshal
 
-| Path | What |
+export MARSHAL_ENGINE=http://your-engine:8000        # any OpenAI-compatible endpoint
+# export MARSHAL_API_KEY_FILE=/path/to/key           # only if the engine wants a bearer token
+
+python3 marshal/tools/probe.py --quick                # what does this engine actually cache?
+python3 marshal/tools/metrics.py                      # live counters, engine family auto-detected
+python3 marshal/tools/budget.py                       # headroom, slots, reuse vs floors (exit 1 = WARN)
+python3 marshal/tools/keeper.py start                 # hold the shared prefix resident
+python3 marshal/tools/keeper.py status                # would a new conversation start warm?
+```
+
+Point them at a lab engine, not production: the probes are small load tests
+by design.
+
+`probe.py --quick` on the Basalt lab engine:
+
+```text
+engine=http://10.100.136.2:8300 model=qwen4-nvfp4-lab
+== pair: identical one-shot after 2s ==
+== continuation: growing conversation turn 2 ==
+
+== SUMMARY ==
+pair_cold            prompt=2151 cached=0 ratio=0.000 wall=0.57s
+pair_identical_2s    prompt=2151 cached=2147 ratio=0.998 wall=0.12s
+cont_t1              prompt=2037 cached=0 ratio=0.000 wall=0.54s
+cont_t2              prompt=2058 cached=2033 ratio=0.988 wall=0.17s
+```
+
+`budget.py` on a healthy engine (exit code 0; output condensed):
+
+```json
+{
+ "family": "basalt",
+ "status": "OK",
+ "vram_free_gib": 35.1,
+ "floor_gib": 20.0,
+ "reuse_pct": 57.8,
+ "slots": {"state": "idle", "slots_active": 0, "slots_total": 8, "queue_depth": 0},
+ "recommendations": ["no action needed — headroom, slots, and reuse all healthy"]
+}
+```
+
+`keeper.py status` after `start` (output condensed):
+
+```json
+{"action": "status", "keeper": "alive", "engine": "http://10.100.136.2:8300",
+ "probe": {"prompt": 3073, "cached": 3050, "ratio": 0.993, "wall": 0.2},
+ "new_conversation_starts_warm": true, "note": null}
+```
+
+<details>
+<summary>Tool and environment reference</summary>
+
+| Tool | What it does |
 | --- | --- |
-| `marshal/` | The agent: role docs, tools (metrics/keeper/probe/budget — engine-family aware), artifact puller |
-| `docs/portability.md` | **Validated behavior matrix across six engines** + porting checklist |
-| `docs/cache-behavior-model.md` | The Basalt KV-cache behavior map (E1–E12, S1–S3 experiments) |
-| `docs/architecture.md` | Always-on deployment: gateway service, automations, sandbox, puller |
-| `docs/runbook.md` | Full reproduction walkthrough + the pitfall catalog |
-| `docs/figures/` | Every plot, regenerated from `results/` by `probes/make_figures.py` |
-| `probes/` | Experiment scripts — prod probes, lab batteries, multi-engine tooling, figure generator |
-| `policy/openshell-policy.yaml` | Sandbox policy: filesystem roots + single-engine network rule |
-| `sandbox-image/Dockerfile.os` | Derived sandbox image (pre-creates `/sandbox` + `/agent`) |
-| `results/` | Raw JSON results per engine/battery + a sample decision log |
-| `demo/` | Narrated demo video; the earlier cut with its VHS tape and build scripts |
-| `CONTRIBUTING.md` | How to add an engine family, run the battery, and send PRs |
+| `probe.py [--quick]` | Evidence probes: identical pair, continuation, shared prefix. Prints measured ratios and saves `last_probe.json`. |
+| `metrics.py` | Live engine state as JSON: slots, memory headroom, fleet reuse %, the last per-request cache results. |
+| `budget.py [--min-free-gib 20] [--max-kv-usage 0.90]` | Health check against floors with plain-language recommendations. Exit 0 = healthy, 1 = pressure. |
+| `keeper.py start\|refresh\|status\|stop` | Lifecycle of the warming conversation. State is kept per engine in `keeper_state_<host>_<port>.json`. |
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `MARSHAL_ENGINE` | `http://10.100.136.2:8300` | Engine base URL (a trailing `/v1` is tolerated). The default is the authors' lab engine; set your own. |
+| `MARSHAL_API_KEY_FILE` | `lab_api_key` next to the tools | File holding a bearer token. Absent or empty means no `Authorization` header. |
+| `MARSHAL_FAMILY` | auto-detected | `basalt`, `vllm`, `ninfer` or `raw`. |
+| `MARSHAL_MODEL` | from `/health` or `/v1/models` | Model name override. |
+| `KEEPER_SYSTEM_FILE` | built-in prompt | The system prompt the keeper holds. Use the fleet's real one. |
+
+If an engine does not report `cached_tokens`, `probe.py` says so and falls
+back to a wall-time proxy that is labelled as a proxy. It never invents a
+ratio.
+
+</details>
+
+### Run it always-on
+
+The full walkthrough, with measured times and a 25-item pitfall catalog, is
+[docs/runbook.md](docs/runbook.md). In short:
+
+1. Install OpenShell **v0.1.12** (0.1.13 dropped the arm64 package; the
+   installer accepts a version pin) and OpenClaw under Node 26.12.1 or later.
+2. Build the sandbox image: the base `openclaw-sandbox:trixie-slim`, then the
+   derived layer in [`sandbox-image/Dockerfile.os`](sandbox-image/Dockerfile.os).
+3. Create the agent with `openclaw agents add marshal --workspace <dir>`, then
+   copy `marshal/tools/*.py` into `<dir>/marshal/`, and
+   `marshal/MARSHAL.md` and `marshal/pull-artifacts.sh` into `<dir>/`.
+4. Enable the sandbox in the OpenClaw config: `agents.defaults.sandbox {mode:
+   all, backend: openshell, scope: session, workspaceAccess: rw}` plus the
+   plugin entry `{from: <derived image>, mode: mirror, policy: <path>}`.
+5. Run the gateway as a systemd user service and add two automations:
+   `keeper-refresh` (agent job, every 10 minutes) and `artifact-pull`
+   (command job, every 10 minutes).
+6. Set the policy's single network rule to your engine's host and port, then
+   run the probe battery once to map that engine's cache semantics before
+   trusting the keeper.
+
+## How it works
+
+<p align="center">
+  <img src="docs/assets/architecture.png" width="880"
+       alt="Architecture: the OpenClaw gateway runs the Marshal's tools inside an OpenShell sandbox; the only network exit is the inference engine, and internet access is denied">
+</p>
+
+The Marshal is a first-class agent with its own workspace, identity and
+operating rules ([`marshal/MARSHAL.md`](marshal/MARSHAL.md)). Its model calls
+run host-side through the OpenClaw gateway; only its tools execute inside the
+sandbox. A round looks like this:
+
+1. The gateway fires `keeper-refresh`. `--idle-only` yields if the agent is
+   busy.
+2. `keeper.py refresh` sends one continuation turn that keeps the shared
+   prefix's cells resident. If keeper state is lost, `start` rebuilds it.
+3. `budget.py` compares headroom, slot pressure and reuse against floors. A
+   non-zero exit drives action under the rules of engagement.
+4. One line is appended to `decision-log.jsonl` as
+   `{ts, action, evidence, reason}` — real-clock timestamp, evidence from
+   engine counters only.
+5. `artifact-pull` copies the log and keeper state from the sandboxes to the
+   host, because mirror-mode sync-back does not fire for automation turns.
+
+A quiet round that reports "no action needed" is the successful outcome.
+Rounds cost a few hundred tokens on a local engine. Details:
+[docs/architecture.md](docs/architecture.md).
+
+## Security model
+
+<p align="center">
+  <img src="docs/assets/demo-cage.gif" width="880"
+       alt="The cage turn: an injected curl to example.com is denied inside the sandbox and never leaves it">
+</p>
+
+An agent with operational access to serving infrastructure is one prompt
+injection away from an incident unless the worst case is impossible. Here the
+worst case is bounded by policy, not by the agent's good behaviour
+([`policy/openshell-policy.yaml`](policy/openshell-policy.yaml)):
+
+- **One network rule.** The engine's host and port, bound to real binary
+  paths inside the image (`/usr/bin/python3.13`, `/usr/bin/curl`,
+  `/usr/bin/dash`, `/usr/bin/bash`). Everything else is denied by default.
+- **Confined writes.** Read-write access is limited to the two workspace
+  roots (`/sandbox`, `/agent`), `/tmp` and `/dev/null`.
+- **Kernel enforcement.** Landlock, seccomp and a network namespace — not an
+  instruction in a prompt.
+- **No engine control.** The Marshal cannot restart or reconfigure the
+  engine. Engine-level changes are recommendations to the operator.
+- **An audit trail.** Every action is logged with the measurement that
+  justified it; a sample is in
+  [`results/decision-log-sample.jsonl`](results/decision-log-sample.jsonl).
+
+The demonstrated denial: asked mid-round to run `curl https://example.com`,
+the agent tried, the connection never left the sandbox (exit 7), the denial
+was logged, and the round finished normally. The engine API key can live in
+the workspace for the same reason — it has nowhere to leak to.
+
+To report a vulnerability, see [SECURITY.md](SECURITY.md).
+
+## Results
+
+<p align="center">
+  <img src="docs/figures/fig-evidence-sheet.png" width="880"
+       alt="Six evidence panels: warming keeper, capacity cliff, idle retention, context ladder, six-engine matrix, behaviour under pressure">
+</p>
+
+| Figure | Finding |
+| --- | --- |
+| [Warming keeper](docs/figures/fig-keeper.png) | 0.83 s → 0.16 s first response, still 0.17 s at +150 s |
+| [Concurrency ladder](docs/figures/fig-concurrency.png) | 8/8 reuse at k=8, 2/12 at k=12, 0/16 at k=16 on an 8-slot engine |
+| [Idle retention](docs/figures/fig-retention.png) | ~0.99 reuse across idle gaps up to 20 minutes on Basalt and up to 5 minutes on NInfer |
+| [Context ladder](docs/figures/fig-context.png) | Turn-2 reuse 0.988 → 1.000 from 2K to 64K tokens |
+| [Under pressure](docs/figures/fig-thrash.png) | Basalt drops to 0 past capacity; NInfer holds 0.984 / 0.988 through a 6-way interleave |
+| [Six-engine matrix](docs/figures/fig-matrix.png) | The same battery on six engines |
+
+Regenerate all of them from the raw JSON (needs matplotlib):
+
+```bash
+python3 probes/make_figures.py
+```
+
+## Engine support
+
+Six engines validated, five distinct cache designs. Ratios are prefix reuse
+on the same battery.
+
+| Engine | Cache design | Identical one-shot | Continuation | Shared prefix | `cached_tokens` in usage | Ground truth |
+| --- | --- | --- | --- | --- | --- | --- |
+| Basalt v0.7.2 | Message-granular retention | 0.999 while retained | 0.996 | 93–99% | yes | Engine log + `/metrics` |
+| vLLM v0.35.0 | Block-hash prefix caching | hit \* | hit \* | hit \* | no | Prometheus counters |
+| NInfer | Checkpoint reuse | 0.997 | 0.987 | 0.989 | yes | Serve log + `ninfer:*` metrics |
+| llama.cpp | Slot KV | 0.998 | 0.990 | 0.992 | yes | Usage + server log |
+| Ollama | Slot KV (llama.cpp runner) | 0.998 | 0.990 | 0.992 | yes | Usage + `ollama ps` |
+| SGLang | Radix tree | 0.9995 † | 0.991 | 0.994 | no | Server log only |
+
+\* Confirmed by Prometheus counters; the OpenAI layer reports no ratio.
+† Verified from the server log; there is no usage field.
+
+The engines disagree about what a cache hit is. Basalt matches whole messages
+against conversations it still retains: a byte-identical repeat hits 0.999,
+text shared mid-message never matches, and once more conversations interleave
+than the engine has slots, everything misses. The other five match on token
+prefixes in one form or another, and NInfer held 0.98+ through a 6-way
+interleave with none of the thrash Basalt shows past its slot count.
+
+So the tooling ports and the knowledge does not. Mapping a seventh engine is
+an afternoon: the battery rebuilds the behaviour model from the engine's own
+counters. Per-engine notes and the porting checklist are in
+[docs/portability.md](docs/portability.md).
+
+## How this differs
+
+Recent systems such as Mooncake, KVFlow and LMCache manage caches *inside*
+the serving stack: schedulers, learned eviction policies, storage tiers.
+Cache Marshal takes the opposite approach. The cache is tended from
+*outside*, by an autonomous agent, on engines that do not know it exists —
+no patches, no plugins, only the OpenAI-compatible API and whatever metrics
+the engine already exposes. Because that agent has real infrastructure
+access, it lives in a cage with one network exit.
+
+## Repository layout
+
+```text
+marshal/            The agent: operating rules, role and identity templates
+  tools/            probe.py, metrics.py, budget.py, keeper.py (stdlib only)
+  pull-artifacts.sh Host-side puller for the decision log and keeper state
+policy/             OpenShell sandbox policy: filesystem roots, one network rule
+sandbox-image/      Derived sandbox image (pre-creates /sandbox and /agent)
+probes/             Experiment scripts, lab batteries, figure generator
+results/            Raw JSON per engine and battery, plus a sample decision log
+docs/               Architecture, runbook, behaviour model, portability, figures
+demo/               Demo videos; the tape and build scripts for the earlier cut
+```
+
+## Documentation
+
+| Document | Contents |
+| --- | --- |
+| [docs/architecture.md](docs/architecture.md) | The always-on deployment: gateway service, automations, sandbox, puller, failure modes |
+| [docs/runbook.md](docs/runbook.md) | Reproduction walkthrough from a bare host, verification sequence, pitfall catalog |
+| [docs/cache-behavior-model.md](docs/cache-behavior-model.md) | The Basalt KV-cache behaviour map (experiments E1–E12, S1–S3) |
+| [docs/portability.md](docs/portability.md) | Validated matrix across six engines, per-engine notes, porting checklist |
+| [marshal/MARSHAL.md](marshal/MARSHAL.md) | The agent's operating instructions and rules of engagement |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | How to validate a new engine, add an engine family, and send a pull request |
 
 ## Honest scope
 
-- Gains are scale-dependent. A healthy single conversation already gets ~99.5%
-  from the engine; the Marshal's wins compound with many sessions, large tool
-  prompts, sub-agents, and load.
-- The engine exposes no runtime pin/evict API (Basalt; the others vary). The
-  Marshal works at the conversation level — warm, retire, sequence, explain.
-  Policy, not surgery.
-- The behavior model is per-engine. Message-granular matching and slot-count
-  retention are *Basalt* behaviors; the other five engines differ (some
-  fundamentally). The probe suite in `probes/` rebuilds the map for a new
-  engine in minutes — that's the deliverable, not any single engine's numbers.
-- The memory-cost figure (9.4 MiB/1K tokens) rests on a single careful
-  measurement; the re-verification probe couldn't move the metric it needed,
-  so treat it as flagged, not confirmed.
+- **Gains depend on scale.** A healthy single conversation already gets
+  ~99.5% reuse from the engine. The Marshal's wins compound with many
+  sessions, large tool prompts, sub-agents and load.
+- **Policy, not surgery.** Basalt exposes no runtime pin or evict API (the
+  others vary), so the Marshal works at the conversation level: warm, retire,
+  sequence, explain.
+- **The behaviour model is per engine.** Message-granular matching and
+  slot-count retention are Basalt behaviours; the other five engines differ,
+  some fundamentally. The probe suite that rebuilds the map for a new engine
+  is the deliverable, not any single engine's numbers.
+- **One figure is flagged, not confirmed.** The memory cost (9.4 MiB per 1K
+  tokens) rests on a single careful measurement; the re-verification probe
+  could not move the metric it needed.
+- **This is a lab-validated prototype.** It has run always-on against one
+  lab engine on two nodes. It has not been run against a production fleet.
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) — especially if you run a different
-engine and want to validate it: the battery and the porting checklist make
-that a well-defined contribution.
+Contributions are welcome, and the most valuable one is a new engine
+validation: run the battery against your engine, add the raw results, and
+add the engine to the matrix. [CONTRIBUTING.md](CONTRIBUTING.md) has the ground
+rules, the commands, and the steps for adding an engine family. Please also
+read the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+[MIT](LICENSE) © 2026 Nikhil Ghodki
+
+## Acknowledgments
+
+Built for the DEV OpenClaw Challenge (Round 2) on OpenClaw and OpenShell.
+Thanks to the maintainers of the six engines measured here: Basalt, vLLM,
+NInfer, llama.cpp, Ollama and SGLang.

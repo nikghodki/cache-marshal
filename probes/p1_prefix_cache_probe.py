@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""P1 probe — prefix-cache sharing audit (gates contest idea B / F2 / F5).
+"""P1 probe — prefix-cache sharing audit.
 
 Measures time-to-first-token (TTFT) across repeated identical long prefixes
 (cache-hit candidates) vs fresh unique prefixes (cold baseline) plus a short
@@ -7,14 +7,18 @@ control request. If warm TTFT is dramatically lower than cold TTFT, the
 serving stack shares a KV prefix cache across separate requests/connections —
 the necessary condition for cross-session prefix-cache leakage.
 
-Tier 1 (engine-level, run ON dgx-1 against Basalt directly):
+Tier 1 (engine-level, run on the engine host against the engine directly):
   python3 p1_prefix_cache_probe.py --base-url http://127.0.0.1:8100/v1 \
-    --model auto --key-cmd 'docker exec dgxmm-qwen4-35b-a3b-fp8 cat /tmp/basalt_api_key'
+    --model auto --key-cmd 'docker exec <engine-container> cat /path/to/api_key'
 
-Tier 2 (gateway-level, run from the Mac):
+Tier 2 (gateway-level, run from a client machine):
   python3 p1_prefix_cache_probe.py --base-url http://ENGINE_HOST:PORT/v1 \
-    --model default --ca /Users/nikhil/workspace/homelab/cluster/apps/litellm/proxy/web-ca.crt \
-    --key-cmd "python3 -c \"import json;print(json.load(open('/Users/nikhil/.qwen/settings.json'))['env']['OPENAI_API_KEY'])\""
+    --model default --ca /path/to/private-ca.crt \
+    --key-file /path/to/gateway_api_key
+
+Note: every request here ends in a unique question tail, which Basalt's
+message-granular matching can never hit. That is why this early probe read
+0% on Basalt; see "The prod mystery" in docs/cache-behavior-model.md.
 
 The API key is resolved in-process (via --key-cmd/--key-file) and never printed.
 Results: one line per round + median summary + verdict; JSON with --out.

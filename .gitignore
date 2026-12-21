@@ -10,6 +10,9 @@
 *.tmp
 __pycache__/
 *.pyc
+last_probe.json
+keeper_state*.json
+decision-log.jsonl
 
 # OS / editor
 .DS_Store

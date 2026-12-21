@@ -6,7 +6,7 @@ fleet (see docs/portability.md and docs/cache-behavior-model.md for what each
 experiment measured). The six-engine matrix figure is rendered from the
 validated table in docs/portability.md — it is documentation, not new data.
 
-Usage:  python3 make_figures.py     (needs matplotlib; writes docs/figures/*.png)
+Usage:  python3 probes/make_figures.py   (needs matplotlib; writes docs/figures/*.png)
 """
 import json
 from pathlib import Path
@@ -64,8 +64,8 @@ def fig_concurrency():
     ax2.set_ylabel("median reuse ratio", color=ACCENT)
     ax2.tick_params(axis="y", colors=ACCENT)
     ax2.grid(False)
-    a1.annotate("cliff between k=8 and k=12:\nretention capacity \u2248 running slots",
-                xy=(4, 11.8), ha="center", fontsize=9, color=BAD)
+    a1.annotate("cliff between k=8\nand k=12: retention\ncapacity \u2248 running slots",
+                xy=(-0.3, 10.6), ha="left", fontsize=9, color=BAD)
 
     w = 0.36
     a2.bar([x - w / 2 for x in range(len(ks))], t1b, w, label="turn 1 (cold)", color=MUTED)
@@ -79,6 +79,7 @@ def fig_concurrency():
                 ha="center", fontsize=9, color=BAD)
     fig.suptitle("Scale test \u2014 concurrent conversations, Basalt lab engine (8 slots)",
                  y=1.02, fontsize=12, fontweight="bold")
+    fig.subplots_adjust(wspace=0.42)
     fig.savefig(FIG / "fig-concurrency.png")
     plt.close(fig)
 
@@ -105,6 +106,7 @@ def fig_context():
     a2.set_ylabel("prefill throughput (tok/s)")
     a2.set_title("Throughput rises,\nthen plateaus")
     a2.set_ylim(0, max(tps) * 1.25)
+    a2.margins(x=0.14)
     for x, v in enumerate(tps):
         a2.annotate(format(v, ","), (x, v), textcoords="offset points",
                     xytext=(0, 9), ha="center", fontsize=9, color=WARN)
@@ -149,7 +151,7 @@ def fig_retention():
     ax.set_ylabel("prefix reuse ratio")
     ax.set_ylim(0.85, 1.02)
     ax.set_title("Reuse survives idle time \u2014 eviction is capacity-driven, not time-driven")
-    ax.legend(frameon=False, loc="upper right", fontsize=9)
+    ax.legend(frameon=False, loc="center", bbox_to_anchor=(0.5, 0.64), fontsize=9)
     ax.text(0.5, 0.42,
             "Basalt E4: 0.995 @ 10\u2013300 s   \u00b7   Basalt scale ladder: 0.991 @ 60\u2013600 s, "
             "0.990 @ 1200 s\nNInfer: 0.99 @ 30\u2013300 s",
@@ -170,8 +172,8 @@ def fig_thrash():
     scale = {r["k"]: r for r in load("scale-concurrency.json")["results"]}
     ni = load("ninfer-retention-results.json")["interleave"]
 
-    labels = ["Basalt prod\n2 slots, interleaved", "Basalt lab k=12\n8-slot engine, over",
-              "Basalt lab k=8\nwithin capacity", "NInfer 6-way\ncontinuation",
+    labels = ["Basalt, 2 slots\n4 interleaved", "Basalt, 8 slots\n12 concurrent",
+              "Basalt, 8 slots\n8 concurrent", "NInfer 6-way\ncontinuation",
               "NInfer 6-way\nshared prefix"]
     vals = [s3["P2_pair_rep"]["ratio"],
             scale[12]["turn2_med_ratio"],
@@ -179,8 +181,9 @@ def fig_thrash():
             ni[0]["ratio"], ni[1]["ratio"]]
     colors = [BAD, BAD, GOOD, GOOD, GOOD]
 
-    fig, ax = plt.subplots(figsize=(8.5, 4.4))
-    bars = ax.bar(labels, vals, color=colors)
+    fig, ax = plt.subplots(figsize=(9.5, 4.4))
+    bars = ax.bar(labels, vals, color=colors, width=0.62)
+    ax.tick_params(axis="x", labelsize=9)
     for b, v in zip(bars, vals):
         ax.text(b.get_x() + b.get_width() / 2, v + 0.025, "%.3f" % v,
                 ha="center", fontsize=10, fontweight="bold")
@@ -207,6 +210,8 @@ def fig_keeper():
     b1 = ax.bar([x - w / 2 for x in xs], cold, w, label="first turn, cold", color=MUTED)
     b2 = ax.bar([x + w / 2 for x in xs], [x if x else 0 for x in warm], w,
                 label="continuation / warmed start", color=ACCENT)
+    ax.set_xticks(list(xs))
+    ax.set_xticklabels(groups)
     ax.set_yscale("log")
     ax.set_ylim(0.03, 3)
     ax.set_ylabel("first-response wall time (s, log)")
@@ -253,6 +258,7 @@ def fig_matrix():
     for (r, c), cell in tbl.get_celld().items():
         cell.set_edgecolor("#d0d7de")
         if r == 0:
+            cell.set_height(cell.get_height() * 1.55)
             cell.set_facecolor("#24292f")
             cell.set_text_props(color="white", fontweight="bold")
             continue
@@ -284,6 +290,13 @@ def fig_evidence_sheet():
     e12 = load("e12-results.json")["e12c"]
     nb = load("results_ninfer.json")["probes"]
 
+    def panel_title(ax, head, sub):
+        lines = sub.count("\n") + 1
+        ax.set_title(head, fontsize=11.5, fontweight="bold", pad=8 + 13 * lines)
+        ax.annotate(sub, xy=(0.5, 1.0), xycoords="axes fraction", xytext=(0, 6),
+                    textcoords="offset points", ha="center", va="bottom",
+                    fontsize=9.5, color="#57606a", linespacing=1.25)
+
     fig, axs = plt.subplots(2, 3, figsize=(11.2, 7.8))
     fig.suptitle("The evidence \u2014 six experiments, our hardware, the engines' own counters",
                  fontsize=14, fontweight="bold", y=0.99)
@@ -296,8 +309,8 @@ def fig_evidence_sheet():
         ax.text(b.get_x() + b.get_width() / 2, v + 0.02, "%.2f s" % v, ha="center", fontsize=11)
     ax.set_ylim(0, 1.05)
     ax.set_ylabel("first response (s)", fontsize=10)
-    ax.set_title("1 \u00b7 Warming keeper\n~5\u00d7 faster session starts, holds 150 s+",
-                 fontsize=11, fontweight="bold")
+    panel_title(ax, "1 \u00b7 Warming keeper",
+                "~5\u00d7 faster session starts,\nstill warm at 150 s+")
     ax.tick_params(labelsize=9)
 
     # 2 concurrency cliff
@@ -311,10 +324,10 @@ def fig_evidence_sheet():
     ax.set_xlabel("concurrent conversations", fontsize=10)
     ax.set_ylabel("cache hits", fontsize=10)
     ax.set_ylim(0, 17.5)
-    ax.annotate("cliff at 8\u219212:\ncapacity = worker slots", xy=(4, 12.5),
+    ax.annotate("cliff at 8\u219212:\ncapacity = worker slots", xy=(2.6, 12.5),
                 ha="center", fontsize=10, color=BAD)
-    ax.set_title("2 \u00b7 Capacity cliff\n100% hits at 8, zero at 16 \u2014 silent, unmonitored",
-                 fontsize=11, fontweight="bold")
+    panel_title(ax, "2 \u00b7 Capacity cliff",
+                "100% hits at 8, zero at 16 \u2014\nsilent, unmonitored")
     ax.tick_params(labelsize=9)
 
     # 3 retention
@@ -333,8 +346,8 @@ def fig_evidence_sheet():
     ax.set_xlabel("idle gap (s)", fontsize=10)
     ax.set_ylabel("reuse ratio", fontsize=10)
     ax.legend(frameon=False, fontsize=9, loc="lower right")
-    ax.set_title("3 \u00b7 Idle retention\n~99% for 20 minutes \u2014 eviction is capacity-driven",
-                 fontsize=11, fontweight="bold")
+    panel_title(ax, "3 \u00b7 Idle retention",
+                "~99% for 20 minutes \u2014\neviction is capacity-driven")
     ax.tick_params(labelsize=9)
 
     # 4 context ladder
@@ -344,8 +357,8 @@ def fig_evidence_sheet():
     for x, r in enumerate(ctx):
         ax.text(x, r["turn2_ratio"] + 0.0015, "%.3f" % r["turn2_ratio"], ha="center", fontsize=10)
     ax.set_ylabel("turn-2 reuse ratio", fontsize=10)
-    ax.set_title("4 \u00b7 Context ladder 2K\u219264K\nReuse improves as conversations grow;\ncold cost grows linearly",
-                 fontsize=11, fontweight="bold")
+    panel_title(ax, "4 \u00b7 Context ladder 2K\u219264K",
+                "Reuse improves as conversations grow;\ncold cost grows linearly")
     ax.tick_params(labelsize=9)
 
     # 5 six-engine matrix (compact: engine + three ratios)
@@ -359,9 +372,9 @@ def fig_evidence_sheet():
             ["SGLang", "99.95%\u2020", "99.1%", "99.4%"]]
     green, red = "#e6f4ea", "#fdecea"
     tbl = ax.table(cellText=rows, colLabels=["Engine", "one-shot", "cont.", "shared"],
-                   loc="center", cellLoc="center", colWidths=[0.34, 0.22, 0.22, 0.22])
+                   loc="center", cellLoc="center", colWidths=[0.28, 0.27, 0.20, 0.25])
     tbl.auto_set_font_size(False)
-    tbl.set_fontsize(10)
+    tbl.set_fontsize(9)
     tbl.scale(1, 1.55)
     for (r, c), cell in tbl.get_celld().items():
         cell.set_edgecolor("#d0d7de")
@@ -370,24 +383,28 @@ def fig_evidence_sheet():
             cell.set_text_props(color="white", fontweight="bold")
         elif c > 0:
             cell.set_facecolor(red if rows[r - 1][c].startswith("0%") else green)
-    ax.set_title("5 \u00b7 Six engines\nFundamentally different cache designs\n* Prometheus-verified  \u2020 log-verified",
-                 fontsize=11, fontweight="bold")
+    panel_title(ax, "5 \u00b7 Six engines",
+                "Five different cache designs\n* Prometheus-verified  \u2020 log-verified")
 
     # 6 thrash contrast
     ax = axs[1, 2]
     scale = {r["k"]: r for r in conc}
-    labels = ["Basalt prod\n(2 slots)", "Basalt lab\nk=12", "Basalt lab\nk=8",
-              "NInfer 6-way\n(cont.)", "NInfer 6-way\n(prefix)"]
+    labels = ["Basalt 2 slots,\n4 interleaved", "Basalt 8 slots,\n12 concurrent",
+              "Basalt 8 slots,\n8 concurrent", "NInfer 6-way,\ncontinuation",
+              "NInfer 6-way,\nshared prefix"]
     vals = [s3["P2_pair_rep"]["ratio"], scale[12]["turn2_med_ratio"], scale[8]["turn2_med_ratio"],
             nin_ret["interleave"][0]["ratio"], nin_ret["interleave"][1]["ratio"]]
-    bars = ax.bar(labels, vals, color=[BAD, BAD, GOOD, GOOD, GOOD])
+    # horizontal bars: five two-line labels do not fit under a 3-inch panel
+    bars = ax.barh(labels, vals, color=[BAD, BAD, GOOD, GOOD, GOOD], height=0.6)
     for b, v in zip(bars, vals):
-        ax.text(b.get_x() + b.get_width() / 2, v + 0.03, "%.2f" % v, ha="center", fontsize=10)
-    ax.set_ylim(0, 1.15)
-    ax.set_ylabel("reuse ratio", fontsize=10)
-    ax.tick_params(labelsize=8.5)
-    ax.set_title("6 \u00b7 Under pressure\nOne engine collapses to 0, one holds 98%+",
-                 fontsize=11, fontweight="bold")
+        ax.text(v + 0.03, b.get_y() + b.get_height() / 2, "%.2f" % v, va="center", fontsize=10)
+    ax.invert_yaxis()
+    ax.set_xlim(0, 1.22)
+    ax.set_xlabel("reuse ratio", fontsize=10)
+    ax.tick_params(labelsize=9)
+    ax.grid(axis="y", visible=False)
+    panel_title(ax, "6 \u00b7 Under pressure",
+                "One engine collapses to 0,\none holds 98%+")
 
     fig.tight_layout(rect=(0, 0, 1, 0.965), h_pad=2.2, w_pad=2.0)
     fig.savefig(FIG / "fig-evidence-sheet.png")

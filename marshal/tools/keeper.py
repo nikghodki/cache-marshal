@@ -16,7 +16,7 @@ Commands:
            no cached_tokens)
   stop     retire the keeper (state cleared)
 
-State: keeper_state.json next to this script.
+State: keeper_state_<host>_<port>.json next to this script (one per engine).
 Env: MARSHAL_ENGINE, MARSHAL_MODEL, MARSHAL_API_KEY_FILE (see probe.py),
      KEEPER_SYSTEM_FILE (optional; defaults to the built-in deterministic
      shared-context doc — pass the agent's real system prompt on new engines).

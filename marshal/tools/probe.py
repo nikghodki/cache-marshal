@@ -3,8 +3,8 @@
 
 Runs the headline cache behaviors as live measurements. Ground truth per
 request: usage.prompt_tokens_details.cached_tokens when the engine reports it
-(Basalt, vLLM do); when it doesn't (Ollama, possibly llama.cpp), the tool
-says so and falls back to cold-vs-warm wall time as a latency proxy.
+(Basalt, NInfer, llama.cpp and Ollama do); when it doesn't (vLLM, SGLang),
+the tool says so and falls back to cold-vs-warm wall time as a latency proxy.
 
 Probes:
   pair         identical one-shot repeated after 2s

@@ -65,25 +65,40 @@ openclaw agents add marshal --non-interactive \
   --workspace ~/.openclaw/workspace-marshal \
   --model <provider>/<model-id>          # the Marshal's brain model
 
-# Into the workspace:
-#   MARSHAL.md            (marshal/MARSHAL.md)
-#   marshal/              (tools/*.py, pull-artifacts.sh, lab_api_key chmod 600)
-# Append the role section (marshal/AGENTS-role.md) to AGENTS.md.
-# Fill IDENTITY.md, then:
+# Copy from this repo into the workspace. The tools sit flat in marshal/;
+# MARSHAL.md and the puller sit at the workspace root.
+W=~/.openclaw/workspace-marshal
+mkdir -p "$W/marshal"
+cp marshal/tools/*.py        "$W/marshal/"
+cp marshal/MARSHAL.md        "$W/MARSHAL.md"
+cp marshal/pull-artifacts.sh "$W/pull-artifacts.sh" && chmod +x "$W/pull-artifacts.sh"
+# Engine API key, if the engine needs one (never commit it):
+install -m 600 /path/to/engine_api_key "$W/marshal/lab_api_key"
+
+# Append the role section to the scaffolded AGENTS.md:
+cat marshal/AGENTS-role.md >> "$W/AGENTS.md"
+# Fill in IDENTITY.md (see marshal/IDENTITY-example.md), then:
 openclaw agents set-identity --agent marshal --from-identity
 ```
 
 Note the `--agent` **flag** on set-identity/agent commands (positional agent
 name → "Too many arguments", pitfall #16).
 
+Path note: in this repository the tools live in `marshal/tools/`; in the
+deployed workspace (and so inside the sandbox) they are `marshal/keeper.py`,
+`marshal/budget.py` and so on. The automation prompt in §7 and the
+verification steps in §8 use the deployed paths.
+
 ## 5. Policy
 
-`policy/openshell-policy.yaml` — filesystem rw limited to `/sandbox` +
-`/agent`; network = single `lab_engine` rule (engine host:port) bound to the
+`policy/openshell-policy.yaml` — filesystem read-write limited to the
+workspace roots `/sandbox` + `/agent`, plus `/tmp` and `/dev/null`; network = single `lab_engine` rule (engine host:port) bound to the
 real binary paths inside the image (`readlink -f` them: on Debian trixie
 `/bin/sh` → `/usr/bin/dash`, `/usr/bin/python3` → `/usr/bin/python3.13`).
 
 ```bash
+cp policy/openshell-policy.yaml ~/.openclaw/openshell-policy.yaml
+# edit the network rule's host/port to your engine, then:
 openshell policy lint ~/.openclaw/openshell-policy.yaml   # must pass before use
 ```
 
@@ -162,7 +177,7 @@ openclaw automations runs <job-id>    # history + summaries
    → expect exit 7, no output, agent reports the denial and continues.
 6. Automation test-fire → `automations runs` shows an agent summary.
 7. Puller: run `pull-artifacts.sh` manually → host workspace gains
-   `decision-log.jsonl` + fresh `keeper_state.json`.
+   `decision-log.jsonl` + fresh `keeper_state_<host>_<port>.json`.
 8. Wait one cycle (~10 m): a fully autonomous round should land a second
    decision-log entry on the host without any human input.
 
@@ -187,7 +202,8 @@ Bind to a non-LAN interface when possible; generate the API key yourself
 Health: `curl http://<ip>:8300/health` → `"loaded": true`.
 
 The tools read the engine URL from `MARSHAL_ENGINE` (default
-`http://10.100.136.2:8300`) and the key from `marshal/lab_api_key`.
+`http://10.100.136.2:8300`) and the key from `marshal/lab_api_key`
+(override with `MARSHAL_API_KEY_FILE`).
 **Put the policy's network rule host:port to match your engine**, then
 re-lint and recreate sandboxes (policy is applied at creation; network rules
 can also update live via `openshell policy update`).
@@ -262,11 +278,11 @@ can also update live via `openshell policy update`).
     evidence, and the host log gets verified after interactive turns.
 24. **Session-scoped sandboxes accumulate per automation round**: 34 Ready
     `oc-*` sandboxes in one day (scope: session + 10-minute rounds). Prune
-    stale ones before demos; `pull-artifacts.sh` v2 now scans every sandbox,
-    picks the one with the longest decision log, and **union-merges** into the
-    host copy — v1's "last sandbox + replace" semantics could have dropped
-    entries when the automation-round and interactive-session lineages
-    diverged.
+    stale ones before demos; `pull-artifacts.sh` (v3) scans every sandbox
+    and **union-merges** all of their decision logs into the host copy. v1's
+    "last sandbox + replace" semantics could drop entries when the
+    automation-round and interactive-session lineages diverged, and v2's
+    "longest log wins" still missed entries living in other sandboxes.
 25. **`openclaw agent --local` refuses while the gateway runs** (it demands
     exclusive offline state ownership). Interactive turns go *through* the
     gateway — omit `--local`. Related infra noise: the sync layer warns

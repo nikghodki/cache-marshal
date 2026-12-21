@@ -15,7 +15,7 @@
 │                                               │
 │ host workspace (~/.openclaw/workspace-marshal)│
 │  ├─ marshal/{decision-log.jsonl,              │
-│  │           keeper_state.json, tools/, key}  │
+│  │           keeper_state_*.json, *.py, key}  │
 │  └─ MARSHAL.md, AGENTS.md (role), IDENTITY.md │
 └───────────────────────────────────────────────┘
 ```
@@ -54,7 +54,7 @@ left the sandbox.
 | Job | Type | Schedule | What |
 | --- | --- | --- | --- |
 | `keeper-refresh` | agent (`--agent marshal`) | `--every 10m`, `--idle-only`, `--best-effort-deliver` | keeper refresh → budget check → one decision-log line → one-line status |
-| `artifact-pull` | command (`--command`) | `--every 10m` | runs `marshal/pull-artifacts.sh` on the gateway host |
+| `artifact-pull` | command (`--command`) | `--every 10m` | runs `pull-artifacts.sh` (workspace root) on the gateway host |
 
 Syntax notes: the job *name* is a positional argument with `--every`
 (`openclaw automations add keeper-refresh --every 10m ...`); `automations run`
@@ -63,9 +63,10 @@ takes the job **ID**, not the name.
 **Artifact persistence** — OpenClaw's mirror-mode sync-back does **not fire
 for automation ("isolated") turns** (observed: zero sync log lines, host
 files stale; host→sandbox seeding works fine). `pull-artifacts.sh` is the
-compensating mechanism: it `openshell sandbox exec`s `decision-log.jsonl` +
-`keeper_state.json` out of the newest `oc-*` sandbox into the host workspace.
-Idempotent snapshot semantics; the sandbox copy is authoritative.
+compensating mechanism: it `openshell sandbox exec`s `decision-log.jsonl` and
+`keeper_state_<host>_<port>.json` out of every `oc-*` sandbox and union-merges
+the logs into the host workspace. The host log only ever grows, so re-running
+the puller is safe.
 
 ## Round lifecycle (every 10 minutes)
 

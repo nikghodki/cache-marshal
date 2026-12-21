@@ -2,14 +2,14 @@
 
 Tested on two Basalt engines, GB10 (DGX Spark):
 - **Lab**: dgx-2, container `basalt-lab`, Qwen4-35B-A3B **NVFP4**, loopback 127.0.0.1:8300, ctx=131072, max_running=8, kv=int8, spec=6. Config/key in `/home/lab/basalt-lab/`; totals at `config.totals.json`.
-- **Prod**: dgx-1, `dgxmm-qwen4-35b-a3b-fp8`, Qwen4-35B-A3B **MXFP8**, max_running=2, ctx=1048576.
+- **Prod**: dgx-1, the production Basalt container, Qwen4-35B-A3B **MXFP8**, max_running=2, ctx=1048576.
 
 **Ground truth** (client-side TTFT is unreliable — first SSE chunk precedes prefill):
 1. Per-response `usage.prompt_tokens_details.cached_tokens` (+ `timings.cache_n`) — API-readable.
 2. Engine log per-request lines: `pp=<prompt>/<cached>c` (`docker logs`).
 3. Totals file (requests/prompt/reused/written).
 
-Scripts: `probes/dgx2-lab/lab_battery.py` (E2/E4/E6/E7/E8), `lab_e9_e10.py`, `lab_e11.py`. Raw results: dgx-2 `~/basalt-lab/battery-results.json`, `e9-e10-results.json`, `e11-results.json`.
+Scripts (all in [`probes/lab/`](../probes/lab/)): `lab_battery.py` (E2/E4/E6/E7/E8), `lab_e9_e10.py`, `lab_e11.py`, `lab_e12.py`, `lab_s1_session_headers.py`, `lab_s2_idle_unload.py`, `lab_s3_pressure.py`, `scale_basalt.py`. Raw results: [`results/`](../results/) (`battery-results.json`, `e9-e10-results.json`, `e11-results.json`, `e12-results.json`, `s1-results.json` to `s3-results.json`, `scale-*.json`).
 
 ## The model (8 rules, each with evidence)
 
@@ -28,7 +28,7 @@ Scripts: `probes/dgx2-lab/lab_battery.py` (E2/E4/E6/E7/E8), `lab_e9_e10.py`, `la
 
 Early probes (p1/p1b/p1c/p1d on prod) showed 0c for "identical content" one-shots. Cause: **every probe request carried a unique question tail**, so under message-granular matching nothing could ever align — the probes were structurally unmatchable, on any engine, under any load. The "agents get 0% reuse" claim was an artifact of probe shape, not of Basalt and not of contention. Real agent workloads (growing history + identical system prompts) already hit 99%+ within conversation and 71–93% across conversations.
 
-**Open question (prod pressure):** p1b's D1 (byte-identical first message replayed ~15 s later, prod) got 0c while the lab retains one-shots ≥2 s and conversations ≥300 s idle. Suggests completed non-primary conversations release faster under prod pressure (173K-token holder + max_running=2). Not cleanly isolated — candidate follow-up (byte-identical repeat under hog on lab; prod-side test needs care).
+**Open question at the time (prod pressure) — since resolved by S3 below (slot-cycling eviction at `max_running=2`):** p1b's D1 (byte-identical first message replayed ~15 s later, prod) got 0c while the lab retains one-shots ≥2 s and conversations ≥300 s idle. Suggests completed non-primary conversations release faster under prod pressure (173K-token holder + max_running=2). Not cleanly isolated — candidate follow-up (byte-identical repeat under hog on lab; prod-side test needs care).
 
 ## What an optimizing agent can actually do (surface + measured deltas)
 
@@ -38,14 +38,14 @@ Early probes (p1/p1b/p1c/p1d on prod) showed 0c for "identical content" one-shot
 | **Fork discipline** | Schedule sub-agent forks while the parent conversation is held | Fork turn: **99.4%** inherited (E7) |
 | **Compaction timing** | Track compaction events; batch/defer during active windows; pre-warm post-compaction | Each compaction costs 1 re-prefill; recovery next turn (E8) |
 | **Anti-pattern guidance** | Never rely on mid-message duplication (pasted docs in user messages); structure shared context as messages | Mid-message sharing = 0c always (E9) |
-| **Pressure-aware sequencing** | Monitor held-cell pressure; on prod-like contention, prioritize which conversations stay held | Open question above |
+| **Pressure-aware sequencing** | Monitor held-cell pressure; on prod-like contention, prioritize which conversations stay held | Retention capacity ≈ `max_running` (S3): sequence work to ≤ slots |
 
 **Honest assessment:** for well-formed agent conversations the engine already delivers ~99% — the marshal's gains are (a) eliminating cold starts of *new* conversations via prefix warming (the headline, directly measurable), (b) preventing losses (compaction, mid-message anti-patterns, pressure). Incremental, not transformative. The novel artifact is the **behavior model itself** (nobody has mapped Basalt-family cache semantics publicly) plus an agent that continuously measures, applies, and proves it against engine counters.
 
 ## E12 — memory footprint + keeper economics (2026-12-18, lab)
 
 - **Held-KV cost ≈ 9.4 MiB per 1K prompt tokens**: a 43,355-token conversation held 407 MiB (MemAvailable delta, host ground truth). Engine `kv_room` = 12 GiB for 1M tokens (≈12 KiB/token) — same order. A full 131K lab context ≈ 1.2–1.5 GiB.
-- **Release is gradual, not instant**: ~180 MiB of the 407 returned within 60 s idle; the remainder still held at 150 s+ (consistent with E4's 300 s). Under prod pressure release was faster (p1b-D1 data point) — not cleanly isolated.
+- **Release is gradual, not instant**: ~180 MiB of the 407 returned within 60 s idle; the remainder still held at 150 s+ (consistent with E4's 300 s). On prod, release looked faster (p1b-D1 data point); S3 later explained that as slot-cycling eviction, not a memory effect.
 - **The minimal warming-keeper works**: a system-message-only conversation (4,634 tokens) made **every new conversation sharing that prefix hit 99.6% at +30 s AND +150 s idle, zero touch** — 0.16 s vs 0.83 s cold (≈5×). Keeper cost ≈ 45–55 MiB expected at the measured rate (the 12 MiB sampled delta was masked by the big conv's concurrent release — caveat).
 - **No runtime KV swap/pin/evict API**: metrics show `swap: null`; memory knobs are startup-only (`--kv-pool/--no-kv-pool`, `--max-running`, `--max-context`, `--idle-unload`, `--model-cache-mib`, `--min-free-vram-mib`). Metrics expose engine-internal guards: `conversation_cache_slots: 4`, `conversation_cache_min_free_mib: 2560`, `elastic_kv_ceiling`, `arena_mib`, `ram_experts_mib`, `expert_cache_mib`, `vram_free_mib`.
 

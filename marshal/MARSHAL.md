@@ -103,13 +103,14 @@ own cache semantics and its own ground-truth surface. Validated matrix:
   one decision-log line → one-line status. A quiet round that reports
   "no action needed" is the *successful* outcome — rounds are cheap by design.
 - **artifact-pull automation**: every 10 m, a host-side script
-  (`pull-artifacts.sh`) copies `decision-log.jsonl` + `keeper_state.json` out
-  of the live sandbox into the host workspace. This exists because OpenClaw's
+  (`pull-artifacts.sh`) copies `decision-log.jsonl` +
+  `keeper_state_<host>_<port>.json` out of the live sandboxes into the host
+  workspace. This exists because OpenClaw's
   mirror-mode sync-back does not fire for automation ("isolated") turns — the
   puller is the artifact-persistence mechanism. Host copies are snapshots;
   the sandbox log is authoritative.
 - **Sandbox**: mirror mode; OpenShell policy = filesystem (rw `/sandbox`,
-  `/agent`) + network (lab engine `10.100.136.2:8300` only, real binary
+  `/agent`, `/tmp`, `/dev/null`) + network (lab engine `10.100.136.2:8300` only, real binary
   paths). Key handling: `lab_api_key` lives in the workspace — safe because
   egress is policy-limited to the one engine.
 - **Retention note**: measured keeper warmth holds ≥150 s untouched (E12c)
