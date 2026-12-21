@@ -45,9 +45,12 @@ openclaw-sandbox:trixie-slim-os, mode: mirror, policy: <path>}`. Policy
 the workspace roots `/sandbox` + `/agent`, plus `/tmp` and `/dev/null`;
 network = one rule (the engine's host:port) bound to
 real binary paths (`/usr/bin/python3.13`, `/usr/bin/curl`, `/usr/bin/dash`,
-`/usr/bin/bash`). Deny-by-default; everything else is refused at the kernel
-layer — demonstrated: `curl https://example.com` → exit 7, connection never
-left the sandbox.
+`/usr/bin/bash`) and limited to four requests (`GET /health`, `GET /metrics`,
+`GET /v1/models`, `POST /v1/chat/completions`). Deny-by-default: other hosts
+and ports are refused at connect time — demonstrated: `curl
+https://example.com` → exit 7, connection never left the sandbox — and other
+methods or paths on the engine get `403 policy_denied` from the sandbox
+proxy.
 
 **Automations** (OpenClaw cron, managed via the gateway):
 
@@ -104,7 +107,9 @@ rounds are cheap by design (a few hundred tokens on a local engine).
 | --- | --- |
 | Sandbox gone (reboot/crash) | Next round reseeds from host workspace; keeper re-starts; log continues from host snapshot |
 | Gateway down | systemd `Restart=on-failure`; automations resume |
-| Engine down | `budget.py` WARNs; agent logs and recommends; **no self-repair attempts** (no engine control exists by design) |
+| Engine down | Tools fail; agent logs the failed round and escalates to the operator; **no self-repair attempts** (no engine control exists by design). Seen once: about 32 hours of failed rounds, then a verified keeper refresh after the operator restarted the engine |
+| Slot pressure (demand > slots) | `budget.py` exits 1; agent adds no load, logs a `slot-pressure` line with peak demand and window reuse, and tells the operator to cap concurrency or raise `max_running` |
+| Agent's own model provider down | OpenClaw's preflight fails and the round is recorded as `skipped` — nothing runs and nothing is logged until the provider is back (runbook pitfall #27) |
 | Policy drift | Re-lint (`openshell policy lint`), recreate sandboxes (filesystem changes need recreation; network rules update live) |
 | Config writes → sqlite-maintenance lock | Agent turns fail ~2 min; wait and retry (runbook pitfall #14) |
 
@@ -113,7 +118,8 @@ rounds are cheap by design (a few hundred tokens on a local engine).
 An agent with operational access to serving infrastructure is one prompt
 injection away from disaster *unless the worst case is impossible*. Here the
 worst case is bounded by policy, not by the agent's good behavior: one
-network destination, writes confined to the workspace roots and `/tmp`, no
+network destination and four requests on it, writes confined to the
+workspace roots and `/tmp`, no
 engine control API, an audit log of every action — and a demonstrated
 denial when the boundary is probed.
 That's the difference between "trust me" and "check the kernel."

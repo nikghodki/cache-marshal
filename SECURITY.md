@@ -45,9 +45,11 @@ land there.
 
 ## Deployment notes for operators
 
-- Keep the policy to one network rule. Pointing the Marshal at a different
-  engine is an operator change (policy update and sandbox recreation), never
-  something the agent does for itself.
+- Keep the policy to one network rule, and keep its `protocol: rest`,
+  `enforcement: enforce` and `rules` lines: without them the endpoint allows
+  every method and path on the engine's port. Pointing the Marshal at a
+  different engine is an operator change (policy update and sandbox
+  recreation), never something the agent does for itself.
 - Engine API keys belong in a file outside version control, mode `600`. The
   repository's `.gitignore` covers the default key file names.
 - Target a lab engine. The probe batteries are load tests by design.

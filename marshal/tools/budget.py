@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """Marshal tool: KV/memory budget check — engine-family aware.
 
-basalt: vram_free_mib vs --min-free-gib floor; slot saturation (on Basalt,
-        retention capacity == slot count); fleet reuse% from totals.
+basalt: vram_free_mib vs --min-free-gib floor; slot pressure and reuse
+        over a short watch window (--watch seconds, default 20; 0 = one
+        sample). On Basalt, retention capacity == slot count, so WARN when
+        peak demand (active + queued) exceeds the slots. One sample is not
+        enough: under a 12-conversation load on 8 slots the engine showed
+        1-6 active with 6-11 queued, never 8/8.
 vllm:   kv_cache_usage_perc vs --max-kv-usage (default 0.90); prefix-cache
         hit pct (zero queries => APC likely disabled -> WARN); waiting queue.
 raw:    no budget logic; inspect `metrics.py` output manually.
@@ -14,16 +18,51 @@ import argparse
 import json
 import os
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import metrics as M  # noqa: E402  (sibling module; side-effect-free on import)
 
 
+def watch_basalt(first, seconds, every=2.0):
+    """Sample /metrics for `seconds`; return (last sample, window summary)."""
+    def demand(s):
+        return (s["live"].get("slots_active") or 0) + (s["live"].get("queue_depth") or 0)
+
+    last = first
+    peak_demand, peak_queue, samples = demand(first), first["live"].get("queue_depth") or 0, 1
+    deadline = time.time() + seconds
+    while time.time() < deadline:
+        time.sleep(every)
+        last = M.parse_basalt(M.fetch("/metrics").decode())
+        peak_demand = max(peak_demand, demand(last))
+        peak_queue = max(peak_queue, last["live"].get("queue_depth") or 0)
+        samples += 1
+    win = {"seconds": seconds, "samples": samples,
+           "peak_demand": peak_demand, "peak_queue_depth": peak_queue}
+    a, b = first["totals"], last["totals"]
+    d_req = (b.get("requests") or 0) - (a.get("requests") or 0)
+    d_prompt = (b.get("prompt_tokens") or 0) - (a.get("prompt_tokens") or 0)
+    d_reused = (b.get("reused_tokens") or 0) - (a.get("reused_tokens") or 0)
+    if d_req < 0 or d_prompt < 0:
+        win["note"] = "engine counters went backwards during the window (restart?)"
+    else:
+        win.update({"requests": d_req, "prompt_tokens": d_prompt,
+                    "reuse_pct": round(100.0 * d_reused / d_prompt, 1) if d_prompt else None})
+    return last, win
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--min-free-gib", type=float, default=20.0)
     ap.add_argument("--max-kv-usage", type=float, default=0.90)
+    ap.add_argument("--watch", type=float, default=20.0,
+                    help="basalt: seconds to watch slots and reuse (0 = one sample)")
+    ap.add_argument("--min-window-reuse", type=float, default=50.0,
+                    help="basalt: reuse %% over the watch window below which it is reported")
+    ap.add_argument("--min-window-tokens", type=int, default=5000,
+                    help="basalt: prompt tokens needed in the window to judge its reuse")
     args = ap.parse_args()
 
     body = M.fetch("/metrics")
@@ -33,20 +72,34 @@ def main():
 
     if family == "basalt":
         s = M.parse_basalt(body.decode())
+        s, win = watch_basalt(s, args.watch)
         free = (s["engine"].get("vram_free_mib") or 0) / 1024.0
         if free < args.min_free_gib:
             status = "WARN"
             recs.append("headroom %.1f GiB below floor %.1f — retire idle keepers/conversations (Basalt holds ~9.4 MiB per 1K tokens)" % (free, args.min_free_gib))
-        act, cap = s["live"].get("slots_active"), s["live"].get("slots_total")
-        if act and cap and act >= cap:
+        cap = s["live"].get("slots_total")
+        wr = win.get("reuse_pct")
+        judged = wr is not None and win.get("prompt_tokens", 0) >= args.min_window_tokens
+        low = judged and wr < args.min_window_reuse
+        if cap and win["peak_demand"] > cap:
             status = "WARN"
-            recs.append("slots saturated %s/%s queued %s — on Basalt, interleaving more conversations than slots thrashes the cache; sequence work to <= slots" % (act, cap, s["live"].get("queue_depth")))
+            msg = ("slot pressure: demand peaked at %d for %d slots (queue depth up to %d) — on Basalt, interleaving more conversations than slots thrashes the cache; sequence work to <= slots"
+                   % (win["peak_demand"], cap, win["peak_queue_depth"]))
+            if judged:
+                msg += "; reuse over the %.0f s window was %.1f%% across %d requests / %d prompt tokens" % (
+                    win["seconds"], wr, win["requests"], win["prompt_tokens"])
+            recs.append(msg)
+        elif cap and win["peak_demand"] == cap:
+            recs.append("demand reached all %d slots — at capacity; one more interleaved conversation starts evicting" % cap)
+        if low and status == "OK":
+            recs.append("reuse over the %.0f s window was %.1f%% across %d requests / %d prompt tokens with no slot pressure — cold starts or one-shot traffic; check the warming keeper" % (
+                win["seconds"], wr, win["requests"], win["prompt_tokens"]))
         rp = s["totals"].get("reuse_pct")
         if rp is not None and rp < 30 and (s["totals"].get("prompt_tokens") or 0) > 50000:
             recs.append("fleet reuse low (%.1f%%) — refresh or start the warming keeper" % rp)
         out = {"family": family, "status": status,
                "vram_free_gib": round(free, 1), "floor_gib": args.min_free_gib,
-               "reuse_pct": rp, "slots": s["live"],
+               "reuse_pct": rp, "slots": s["live"], "window": win,
                "recommendations": recs or ["no action needed — headroom, slots, and reuse all healthy"]}
 
     elif family == "vllm":

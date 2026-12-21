@@ -19,6 +19,27 @@ Ubuntu 24.04, driver 580.178.04, kernel 7.0.0-1025-nvidia) on 2026-12-18.
 | Warm wall | 0.16–0.36 s | 0.59 s | 0.08–0.13 s | 0.27–0.38 s | 0.29–0.38 s | 0.60–0.62 s |
 | Warming keeper | ✓ 0.993 | n/a (APC native) | ✓ 0.993 | n/a (APC-like native) | keep_alive caveat | n/a (radix native) |
 
+## Versions and flags
+
+The engines ran from these builds with these launch flags. Model paths are
+shortened.
+
+| Engine | Build | Launch |
+| --- | --- | --- |
+| llama.cpp | image `ghcr.io/ggml-org/llama.cpp:server-cuda`, digest `sha256:45e07dae423c…`, version 1.2.0-dev (build 13449, commit `0e66caddc`) | `--model Inkling-2-Mini-IQ4_NL.gguf --host 0.0.0.0 --port 8080 -c 16384 --parallel 2 -ngl 99 --jinja` |
+| Ollama | image `ollama/ollama:latest`, digest `sha256:238b37f28d40…`, version 0.40.24 | `ollama serve` with `OLLAMA_HOST=0.0.0.0:11434` and nothing else set, so parallelism and `keep_alive` are the defaults |
+| SGLang | image `lmsysorg/sglang:latest`, digest `sha256:14fec65b…`, version 1.0.0 | `python3 -m sglang.launch_server --model-path Qwen3-8B --served-model-name qwen3-8b-lab --port 8800 --context-length 8192 --mem-fraction-static 0.25 --trust-remote-code` |
+| vLLM | image `vllm/vllm-openai:v0.35.0` | `vllm serve Qwen/Qwen3-8B --served-model-name qwen3-8b-lab --max-model-len 16384 --gpu-memory-utilization 0.30 --port 8000` |
+| Basalt | v0.7.2 | JSON config written by [`probes/lab/labprep.sh`](../probes/lab/labprep.sh): `max-context` 131072, `kv` int8, `max_running` 8, `spec` 6 |
+| NInfer | Spark build | [`probes/lab/qwen4-lab.toml`](../probes/lab/qwen4-lab.toml): `max_context` 16384, `max_concurrency` 4, `kv_dtype` fp8, `context_capacity` 8GiB |
+
+The slot-count cliff in this repository is measured on Basalt only. llama.cpp
+and Ollama are slot-based too (`--parallel 2` here; Ollama's default), and
+users report the same shape there — for example
+[ollama#19767](https://github.com/ollama/ollama/issues/19767), where two
+agent sessions sharing the default single slot re-read every prompt from
+token 0 — but the sustained-load test has not been run on them yet.
+
 ## Per-engine notes (what the battery actually showed)
 
 ### Basalt — the outlier
@@ -105,6 +126,9 @@ surface to trust per engine.
    (Ollama), set it ≥ the refresh interval.
 7. **Budget**: `budget.py` has basalt/vllm/ninfer branches; unknown families
    report raw — inspect `metrics.py` output, then set engine-specific floors.
+   The Basalt branch watches `/metrics` for 20 s and warns when active +
+   queued requests exceed the slot count; a slot-based engine without a
+   queue-depth metric needs its own signal.
 8. **Map the semantics before trusting the keeper**: retention window,
    eviction under load, granularity floor, cross-conversation sharing. The
    Basalt E-series is the template; each engine needs its own battery run.

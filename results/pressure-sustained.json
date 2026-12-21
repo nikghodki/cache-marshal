@@ -1,0 +1,107 @@
+{
+ "mode": "sustained-pressure",
+ "engine": "Basalt lab engine, model qwen4-nvfp4-lab, 8 slots",
+ "script": "probes/lab/pressure_load.py",
+ "workload": "K concurrent multi-turn conversations, each with its own ~1,550-token system prompt, max_tokens 160, temperature 0; cached/prompt taken from the engine's usage field",
+ "runs": [
+  {
+   "file": "k12-run1.jsonl",
+   "turns": 187,
+   "errors": 0,
+   "later_turns": 175,
+   "later_turn_hits_gt_90pct": 7,
+   "later_turn_hit_pct": 4.0,
+   "later_turn_median_reuse": 0.0,
+   "later_turn_median_wall_s": 10.97,
+   "turn1_median_wall_s": 10.37,
+   "k": 12,
+   "span_s": 154,
+   "started_utc": "2026-12-21T08:21:56Z"
+  },
+  {
+   "file": "k12-run2.jsonl",
+   "turns": 185,
+   "errors": 0,
+   "later_turns": 173,
+   "later_turn_hits_gt_90pct": 7,
+   "later_turn_hit_pct": 4.0,
+   "later_turn_median_reuse": 0.0,
+   "later_turn_median_wall_s": 10.41,
+   "turn1_median_wall_s": 8.93,
+   "k": 12,
+   "span_s": 147,
+   "started_utc": "2026-12-21T08:26:56Z"
+  },
+  {
+   "file": "k12-run4.jsonl",
+   "turns": 64,
+   "errors": 0,
+   "later_turns": 52,
+   "later_turn_hits_gt_90pct": 3,
+   "later_turn_hit_pct": 5.8,
+   "later_turn_median_reuse": 0.0,
+   "later_turn_median_wall_s": 10.96,
+   "turn1_median_wall_s": 9.18,
+   "k": 12,
+   "span_s": 51,
+   "started_utc": "2026-12-21T08:38:31Z"
+  },
+  {
+   "file": "k8-run3.jsonl",
+   "turns": 249,
+   "errors": 0,
+   "later_turns": 241,
+   "later_turn_hits_gt_90pct": 241,
+   "later_turn_hit_pct": 100.0,
+   "later_turn_median_reuse": 0.979,
+   "later_turn_median_wall_s": 3.29,
+   "turn1_median_wall_s": 3.96,
+   "k": 8,
+   "span_s": 97,
+   "started_utc": "2026-12-21T08:30:23Z"
+  }
+ ],
+ "budget_check": {
+  "note": "budget.py as first shipped took one /metrics sample and warned only when slots_active >= slots_total; during the K=12 runs it returned OK on every sample taken (the engine showed 1-6 active with 6-11 queued). The revised check watches for 20 s and compares peak demand (active + queued) with the slot count.",
+  "k12_during": {
+   "status": "WARN",
+   "exit_code": 1,
+   "window": {
+    "seconds": 20.0,
+    "samples": 11,
+    "peak_demand": 12,
+    "peak_queue_depth": 9,
+    "requests": 25,
+    "prompt_tokens": 40370,
+    "reuse_pct": 11.6
+   }
+  },
+  "k12_after": {
+   "status": "OK",
+   "exit_code": 0,
+   "window": {
+    "seconds": 20.0,
+    "samples": 11,
+    "peak_demand": 0,
+    "peak_queue_depth": 0,
+    "requests": 0,
+    "prompt_tokens": 0,
+    "reuse_pct": null
+   }
+  },
+  "k8_during": {
+   "status": "OK",
+   "exit_code": 0,
+   "window": {
+    "seconds": 20.0,
+    "samples": 11,
+    "peak_demand": 8,
+    "peak_queue_depth": 1,
+    "requests": 50,
+    "prompt_tokens": 104598,
+    "reuse_pct": 97.8
+   }
+  }
+ },
+ "raw": "results/pressure-sustained/"
+}

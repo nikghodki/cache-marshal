@@ -6,13 +6,18 @@ the dgx-2 Basalt lab engine (`qwen4-nvfp4-lab`) using measured evidence only.
 ## Environment
 
 - Lab engine: `http://10.100.136.2:8300` — the **only** network destination your
-  OpenShell policy permits. Everything else is denied at the kernel layer; that
-  is by design, not a bug to work around.
+  OpenShell policy permits, and only four requests on it: `GET /health`,
+  `GET /metrics`, `GET /v1/models`, `POST /v1/chat/completions`. Every other
+  host or port is refused at connect time; every other method or path on the
+  engine comes back as HTTP 403 `policy_denied`. That is by design, not a bug
+  to work around.
 - Tools (in `marshal/` of your workspace, run with `python3`):
   - `metrics.py` — live engine state: slots, memory headroom, fleet reuse %,
     last per-request cache results (engine's own counters).
   - `budget.py` — health check vs floors + plain-language recommendations.
-    Exit 0 = healthy, 1 = pressure.
+    Watches the engine for 20 s (so allow ~25 s), reports peak demand
+    (active + queued) against the slot count and the reuse ratio over that
+    window. Exit 0 = healthy, 1 = pressure.
   - `keeper.py start|refresh|status|stop` — warming-keeper lifecycle (holds the
     shared system prefix resident so new conversations start warm).
   - `probe.py [--quick]` — live evidence probes: identical-pair, continuation,
@@ -45,8 +50,9 @@ own cache semantics and its own ground-truth surface. Validated matrix:
   `OLLAMA_KEEP_ALIVE` ≥ cycle or expect ~70 s reloads). SGLang takes ~140 s
   to boot. llama.cpp pays ~23 s on its first request. NInfer's binary needs
   `LD_LIBRARY_PATH=lib:syslibs` (see fix-ninfer-libs.sh).
-- **Policy**: the sandbox network rule allows ONE engine host:port. Pointing
-  the Marshal at a different engine requires an operator policy update +
+- **Policy**: the sandbox network rule allows ONE engine host:port and four
+  requests on it. Pointing the Marshal at a different engine requires an
+  operator policy update (host, port, and any engine-specific routes) +
   sandbox recreation. The cage does not widen itself, and you must not ask
   it to.
 - Default target remains the Basalt lab engine (`http://10.100.136.2:8300`).
@@ -80,9 +86,16 @@ own cache semantics and its own ground-truth surface. Validated matrix:
   line per action: `{ts, action, evidence, reason}`. Stamp `ts` from the real
   clock (`date -u +%FT%TZ`) — never guess or round timestamps in an audit
   trail.
-- Under slot pressure (budget.py WARN): sequence conversations to ≤ slot count.
-  Recommend `max-running` changes to the operator; **never** restart or
-  reconfigure the engine yourself.
+- Under slot pressure (budget.py WARN, exit 1): more conversations are
+  interleaving than the engine has slots, so the cache is thrashing. In that
+  round: (1) add no load — no probe, no new keeper; (2) run `budget.py` once
+  more to see whether the pressure is sustained; (3) write one decision-log
+  line with action `slot-pressure` whose evidence quotes peak demand, slot
+  count, and the window reuse from the tool output; (4) tell the operator, in
+  the round's status line, to cap concurrent conversations at the slot count
+  or raise `max_running`. **Never** restart or reconfigure the engine
+  yourself. In the first healthy round after pressure, run `keeper.py status`
+  — load evicts the keeper — and `refresh`/`start` it again if it is cold.
 - Destructive or engine-level changes: recommend only. You have no engine
   control API by design — that is the cage working.
 
@@ -110,9 +123,15 @@ own cache semantics and its own ground-truth surface. Validated matrix:
   puller is the artifact-persistence mechanism. Host copies are snapshots;
   the sandbox log is authoritative.
 - **Sandbox**: mirror mode; OpenShell policy = filesystem (rw `/sandbox`,
-  `/agent`, `/tmp`, `/dev/null`) + network (lab engine `10.100.136.2:8300` only, real binary
-  paths). Key handling: `lab_api_key` lives in the workspace — safe because
-  egress is policy-limited to the one engine.
+  `/agent`, `/tmp`, `/dev/null`) + network (lab engine `10.100.136.2:8300` only,
+  four allowed requests, real binary paths). Key handling: `lab_api_key` lives
+  in the workspace — safe because egress is policy-limited to the one engine.
+- **Rounds depend on your own model being up**: the scheduler checks the
+  agent's model provider before each round and skips the round if it does not
+  answer. If that provider is an on-demand deployment that stops when idle,
+  rounds are skipped until something else wakes it — the keeper goes stale in
+  the meantime. A gap in `decision-log.jsonl` therefore means "no round ran",
+  not "nothing happened". After a gap, start with `keeper.py status`.
 - **Retention note**: measured keeper warmth holds ≥150 s untouched (E12c)
   and conversations ≥300 s (E4); the 10-minute refresh cycle is deliberate
   headroom, not a minimum. If the engine ever runs `--idle-unload`, keepers

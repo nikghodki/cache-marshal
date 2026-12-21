@@ -9,7 +9,7 @@ Tested on two Basalt engines, GB10 (DGX Spark):
 2. Engine log per-request lines: `pp=<prompt>/<cached>c` (`docker logs`).
 3. Totals file (requests/prompt/reused/written).
 
-Scripts (all in [`probes/lab/`](../probes/lab/)): `lab_battery.py` (E2/E4/E6/E7/E8), `lab_e9_e10.py`, `lab_e11.py`, `lab_e12.py`, `lab_s1_session_headers.py`, `lab_s2_idle_unload.py`, `lab_s3_pressure.py`, `scale_basalt.py`. Raw results: [`results/`](../results/) (`battery-results.json`, `e9-e10-results.json`, `e11-results.json`, `e12-results.json`, `s1-results.json` to `s3-results.json`, `scale-*.json`).
+Scripts (all in [`probes/lab/`](../probes/lab/)): `lab_battery.py` (E2/E4/E6/E7/E8), `lab_e9_e10.py`, `lab_e11.py`, `lab_e12.py`, `lab_s1_session_headers.py`, `lab_s2_idle_unload.py`, `lab_s3_pressure.py`, `scale_basalt.py`, `pressure_load.py` (S4). Raw results: [`results/`](../results/) (`battery-results.json`, `e9-e10-results.json`, `e11-results.json`, `e12-results.json`, `s1-results.json` to `s3-results.json`, `scale-*.json`, `pressure-sustained.json`).
 
 ## The model (8 rules, each with evidence)
 
@@ -69,6 +69,8 @@ Early probes (p1/p1b/p1c/p1d on prod) showed 0c for "identical content" one-shot
 - With E2 (8 convs @ max_running=8 → all 0.995): **interleaved conversations beyond the slot count evict each other's KV.**
 
 **Prod D1 mystery — RESOLVED.** Prod runs max_running=2; between A1 and D1, B1/B2/C1 cycled the second slot (the assistant session held the first) → A1's cells were evicted. Not MXFP8, not the gateway path, not the delay: **slot-cycling eviction.** Operational implication: a prod engine at max_running=2 caches only the last ~2 conversations; everything else re-prefills. Raising max_running (batch windows cost memory) or sequencing agent work to ≤ slots is a direct, measurable fleet cache win.
+
+**S4 — the cliff holds under sustained load, and one sample does not show it (2026-12-21).** `pressure_load.py` keeps K multi-turn conversations going for two to three minutes on the 8-slot lab engine (each with its own ~1,550-token system prompt). K=8: **241/241** later turns above 0.9 reuse, median 0.979, 3.29 s per turn. K=12, two runs: **7/175 and 7/173** later turns above 0.9, median reuse 0.000, 10.97 s and 10.41 s per turn — slower than the cold first turns at K=8 (3.96 s), because each turn is prefilled from scratch and also waits in the queue. During the K=12 runs `/metrics` never showed 8/8 slots active: it showed 1–6 active with 6–11 queued. The budget check that warned on `slots_active >= slots_total` therefore said OK throughout; it now samples for 20 s and compares peak active + queued with the slot count (WARN at K=12 with 11.6% window reuse over 25 requests; OK at K=8 with 97.8% over 50 requests). Raw: `results/pressure-sustained.json` and `results/pressure-sustained/`.
 
 **Cold-start footnote:** first request after engine restart pays ~13 s expert warm-up (S1 H1: 4.3K prompt took 13.7 s; S3 P1: 101K took 15.6 s).
 

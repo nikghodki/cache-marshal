@@ -2,8 +2,18 @@
 #
 # Two sections, and that's the whole attack surface:
 #   - filesystem: read-write ONLY on the two workspace roots, /tmp and /dev/null
-#   - network: ONE rule — the engine — bound to real binary paths
-# Everything else is deny-by-default and enforced at the kernel layer.
+#   - network: ONE rule — the engine — bound to real binary paths and
+#     narrowed to the four HTTP requests the tools actually make
+# Everything else is deny-by-default.
+#
+# Why the `protocol` / `enforcement` / `rules` block matters: an endpoint
+# without `protocol` is a plain host:port allowance — any method and any path
+# on that port is reachable. With `protocol: rest` and `enforcement: enforce`
+# the sandbox inspects each request and answers anything not listed with
+# `403 policy_denied`, so an injected agent cannot use the one allowed host
+# for anything except reading metrics and sending chat completions.
+# If your engine needs another route (for example Ollama's /api/ps), add it
+# here explicitly.
 #
 # Apply at sandbox creation (OpenClaw plugin `policy` key) or live for
 # network rules (`openshell policy update`). Filesystem changes require
@@ -43,6 +53,21 @@ network_policies:
     endpoints:
       - host: 10.100.136.2   # <-- your engine's host
         port: 8300           # <-- your engine's port
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow:
+              method: GET
+              path: /health
+          - allow:
+              method: GET
+              path: /metrics
+          - allow:
+              method: GET
+              path: /v1/models
+          - allow:
+              method: POST
+              path: /v1/chat/completions
     binaries:
       # REAL paths (kernel-reported, not symlinks) — `readlink -f` inside
       # the image. On Debian trixie: /bin/sh -> /usr/bin/dash,

@@ -81,8 +81,9 @@ header and adjust them before running one anywhere else.
 - One concern per PR.
 - Behavior claims need probe output or a raw JSON — the review bar is
   "show me the numbers," not "trust me."
-- Keep the sandbox policy minimal: filesystem roots + one network rule. If a
-  change wants a second egress, that's a design conversation, not a PR.
+- Keep the sandbox policy minimal: filesystem roots + one network rule with
+  explicit method and path rules. If a change wants a second egress or a new
+  route, that's a design conversation, not a PR.
 - Regenerate figures if you change plotting code (`python3 probes/make_figures.py`).
 - Run the basic checks before you push:
 

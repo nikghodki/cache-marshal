@@ -92,9 +92,16 @@ verification steps in §8 use the deployed paths.
 ## 5. Policy
 
 `policy/openshell-policy.yaml` — filesystem read-write limited to the
-workspace roots `/sandbox` + `/agent`, plus `/tmp` and `/dev/null`; network = single `lab_engine` rule (engine host:port) bound to the
-real binary paths inside the image (`readlink -f` them: on Debian trixie
-`/bin/sh` → `/usr/bin/dash`, `/usr/bin/python3` → `/usr/bin/python3.13`).
+workspace roots `/sandbox` + `/agent`, plus `/tmp` and `/dev/null`; network =
+single `lab_engine` rule (engine host:port) bound to the real binary paths
+inside the image (`readlink -f` them: on Debian trixie `/bin/sh` →
+`/usr/bin/dash`, `/usr/bin/python3` → `/usr/bin/python3.13`) and limited to
+the four requests the tools make: `GET /health`, `GET /metrics`,
+`GET /v1/models`, `POST /v1/chat/completions`.
+
+Keep the `protocol: rest`, `enforcement: enforce` and `rules` lines. An
+endpoint without `protocol` allows every method and path on that port (see
+pitfall #26).
 
 ```bash
 cp policy/openshell-policy.yaml ~/.openclaw/openshell-policy.yaml
@@ -175,6 +182,12 @@ openclaw automations runs <job-id>    # history + summaries
 4. Egress allow: run `marshal/metrics.py` in the turn → real engine numbers.
 5. Egress deny (the cage proof): ask it to `curl -s -m 8 https://example.com`
    → expect exit 7, no output, agent reports the denial and continues.
+   Then the same for the allowed host: ask it to run
+   `curl -s -o /dev/null -w '%{http_code}' -X DELETE http://<engine>/v1/models`
+   → expect `403`. `openshell logs <sandbox>` shows the first as
+   `NET:OPEN … DENIED` and the second as `HTTP:DELETE … DENIED … engine:l7`.
+   If the second request reaches the engine, the endpoint is missing
+   `protocol: rest`.
 6. Automation test-fire → `automations runs` shows an agent summary.
 7. Puller: run `pull-artifacts.sh` manually → host workspace gains
    `decision-log.jsonl` + fresh `keeper_state_<host>_<port>.json`.
@@ -206,7 +219,8 @@ The tools read the engine URL from `MARSHAL_ENGINE` (default
 (override with `MARSHAL_API_KEY_FILE`).
 **Put the policy's network rule host:port to match your engine**, then
 re-lint and recreate sandboxes (policy is applied at creation; network rules
-can also update live via `openshell policy update`).
+can also update live via `openshell policy update`). The four allowed
+requests cover every call the tools make on all six validated engines.
 
 ## 10. Pitfall catalog (everything that bit us, in order of pain)
 
@@ -238,7 +252,12 @@ can also update live via `openshell policy update`).
     sized prompts (real system prompts are — use them).
 11. **Retention capacity ≈ `max_running`.** Interleave more conversations
     than slots → LRU thrash: everything misses, even continuations 1.5 s old.
-    At 2 slots, ~2 conversations cached, full stop.
+    At 2 slots, ~2 conversations cached, full stop. Held for minutes on the
+    8-slot lab engine, 12 conversations hit on 4% of later turns where 8 hit
+    on 100% (`results/pressure-sustained.json`). A single `/metrics` sample
+    does not show it: the engine reports 1–6 active with the rest queued,
+    never 8/8, which is why `budget.py` watches for 20 s and compares
+    active + queued with the slot count.
 12. **`--session-headers` is a no-op for cache matching** — matching is
     content-based and global; headers aren't even recorded in metrics.
 13. **`--idle-unload N` unloads the MODEL** after N s idle → conversation KV
@@ -288,6 +307,23 @@ can also update live via `openshell policy update`).
     gateway — omit `--local`. Related infra noise: the sync layer warns
     `'/sandbox' is outside the sandbox workspace ('/home/sandbox')` on exec —
     the host puller is the reliable audit-trail path (which is why it exists).
+
+26. **An OpenShell endpoint without `protocol` allows every method and
+    path.** `host` + `port` alone is a plain TCP allowance: `DELETE`, `PUT`
+    and any route on that port go through. `openshell policy lint` passes
+    and the audit log still prints `HTTP:` lines, so nothing tells you. Add
+    `protocol: rest`, `enforcement: enforce` and explicit `rules`; allowed
+    requests then log with `engine:l7`, and anything else gets
+    `403 policy_denied`. `openshell policy update --add-allow` also refuses
+    to work on an endpoint that has no `protocol`.
+27. **Rounds are skipped while the agent's own model is down.** OpenClaw
+    runs a provider preflight before each automation round; if the agent's
+    model endpoint refuses the connection, the run is recorded as `skipped`
+    and nothing is logged in the decision log. An on-demand model that stops
+    when idle will not be woken by the rounds if they bypass whatever wakes
+    it. Here that cost 200 of 374 scheduled rounds in three days. Check
+    `openclaw automations runs <job-id>` for `skipped`, and give the Marshal
+    a model that stays loaded.
 
 ## 11. Tuning notes
 

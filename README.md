@@ -2,8 +2,8 @@
 
 # Cache Marshal
 
-**An always-on agent that tends the KV prefix cache of local inference
-engines, from inside a kernel cage with exactly one network exit.**
+**An agent that tends the KV prefix cache of local inference engines every
+ten minutes, from inside a kernel cage with exactly one network exit.**
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python: stdlib only](https://img.shields.io/badge/python-stdlib%20only-3776AB?logo=python&logoColor=white)](marshal/tools)
@@ -40,16 +40,20 @@ it. Three things go wrong as soon as more than one agent shares an engine:
   hardware, for a prompt the engine has already processed.
 - **Finished conversations keep holding memory.** Nothing retires them, and
   nothing reports what they cost.
-- **Past the engine's slot count, the cache thrashes silently.** On Basalt,
-  8 concurrent conversations on an 8-slot engine reuse 8/8; 12 reuse 2/12;
-  16 reuse 0/16. No error, no metric alarm — just latency.
+- **Past the engine's slot count, the cache thrashes and no request fails.**
+  On Basalt, 8 concurrent conversations on an 8-slot engine reuse 8/8; 12
+  reuse 2/12; 16 reuse 0/16. Held for minutes, 8 conversations hit the cache
+  on 241 of 241 later turns and 12 conversations on 7 of 173, with a turn
+  taking 10.4 s instead of 3.3 s. Nothing errors. The only signs are latency
+  and, on engines that report it, `cached_tokens` falling to zero.
 
 Cache Marshal is an OpenClaw agent that does the tending.
 Every ten minutes it refreshes a small warming conversation, checks memory
 headroom and slot pressure against floors, and appends one line to an audit
 log: what it did, what the engine's own counters said, and why. It runs
 inside an OpenShell sandbox whose only network destination is the engine it
-serves, so a prompt-injected Marshal has nowhere to go.
+serves, limited to the four requests its tools make, so a prompt-injected
+Marshal has nowhere to go.
 
 ## Highlights
 
@@ -66,14 +70,16 @@ serves, so a prompt-injected Marshal has nowhere to go.
 - **Sub-agent forks inherit 99.4%** of the parent's context (Basalt), so
   fan-out stops re-reading everything.
 - **A capacity rule you can act on** — on Basalt, retention capacity ≈ the
-  engine's `max_running` slot count. The Marshal sequences work to stay
-  under it and tells the operator when it cannot.
+  engine's `max_running` slot count. Each round the Marshal watches peak
+  demand (active plus queued) against it for 20 s and tells the operator when
+  demand exceeds the slots.
 - **Memory you can account for** — held KV costs about 9.4 MiB per 1K tokens
-  (a 43K-token conversation ≈ 400 MiB after it ends). The Marshal reports it
-  and retires what will not run again.
+  (a 43K-token conversation ≈ 400 MiB after it ends). The Marshal reports
+  free memory against a floor every round.
 - **Contained by construction** — an injected `curl https://example.com`
   died with exit 7 inside the sandbox, was logged with its evidence, and the
-  agent carried on with its job.
+  agent carried on with its job. On the one host it may reach, anything but
+  its four requests comes back `403 policy_denied`.
 - **Portable tooling** — the same four tools and the same probe battery ran
   against six engines with five different cache designs.
 
@@ -213,9 +219,14 @@ The full walkthrough, with measured times and a 25-item pitfall catalog, is
 5. Run the gateway as a systemd user service and add two automations:
    `keeper-refresh` (agent job, every 10 minutes) and `artifact-pull`
    (command job, every 10 minutes).
-6. Set the policy's single network rule to your engine's host and port, then
-   run the probe battery once to map that engine's cache semantics before
-   trusting the keeper.
+6. Set the policy's single network rule to your engine's host and port
+   (keep the four allowed requests, and add a route only if your engine needs
+   one), then run the probe battery once to map that engine's cache semantics
+   before trusting the keeper.
+
+The scheduler checks the agent's own model provider before each round and
+skips the round if it does not answer. Give the Marshal a model that stays
+up; see [Honest scope](#honest-scope).
 
 ## How it works
 
@@ -233,8 +244,9 @@ sandbox. A round looks like this:
    busy.
 2. `keeper.py refresh` sends one continuation turn that keeps the shared
    prefix's cells resident. If keeper state is lost, `start` rebuilds it.
-3. `budget.py` compares headroom, slot pressure and reuse against floors. A
-   non-zero exit drives action under the rules of engagement.
+3. `budget.py` watches the engine for 20 s and compares headroom, peak
+   demand against the slot count, and reuse over that window against floors.
+   A non-zero exit drives action under the rules of engagement.
 4. One line is appended to `decision-log.jsonl` as
    `{ts, action, evidence, reason}` — real-clock timestamp, evidence from
    engine counters only.
@@ -257,9 +269,11 @@ injection away from an incident unless the worst case is impossible. Here the
 worst case is bounded by policy, not by the agent's good behaviour
 ([`policy/openshell-policy.yaml`](policy/openshell-policy.yaml)):
 
-- **One network rule.** The engine's host and port, bound to real binary
-  paths inside the image (`/usr/bin/python3.13`, `/usr/bin/curl`,
-  `/usr/bin/dash`, `/usr/bin/bash`). Everything else is denied by default.
+- **One network rule, four requests.** The engine's host and port, bound to
+  real binary paths inside the image (`/usr/bin/python3.13`, `/usr/bin/curl`,
+  `/usr/bin/dash`, `/usr/bin/bash`) and limited to `GET /health`,
+  `GET /metrics`, `GET /v1/models` and `POST /v1/chat/completions`.
+  Everything else is denied by default.
 - **Confined writes.** Read-write access is limited to the two workspace
   roots (`/sandbox`, `/agent`), `/tmp` and `/dev/null`.
 - **Kernel enforcement.** Landlock, seccomp and a network namespace — not an
@@ -274,6 +288,29 @@ The demonstrated denial: asked mid-round to run `curl https://example.com`,
 the agent tried, the connection never left the sandbox (exit 7), the denial
 was logged, and the round finished normally. The engine API key can live in
 the workspace for the same reason — it has nowhere to leak to.
+
+The boundary holds at three levels. These lines are from the OpenShell audit
+log of a test sandbox running this policy:
+
+```text
+HTTP:GET    [INFO] ALLOWED GET http://10.100.136.2:8300/health [policy:lab_engine engine:l7]
+HTTP:POST   [INFO] ALLOWED POST http://10.100.136.2:8300/v1/chat/completions [policy:lab_engine engine:l7]
+HTTP:DELETE [MED] DENIED DELETE http://10.100.136.2:8300/v1/models [policy:- engine:l7]
+HTTP:POST   [MED] DENIED POST http://10.100.136.2:8300/v1/completions [policy:- engine:l7]
+NET:OPEN    [MED] DENIED /usr/bin/curl(151) -> 10.100.136.2:8301 [policy:- engine:opa] [reason:transparent_tcp_policy_denied]
+NET:OPEN    [MED] DENIED /usr/bin/curl(146) -> example.com:443 [policy:- engine:opa] [reason:transparent_tcp_policy_denied]
+```
+
+Another host and another port on the engine's host are refused at connect
+time. Another method or path on the allowed port gets `403 policy_denied`
+from the sandbox proxy and never reaches the engine. The method and path
+rules were added after the demo video was recorded, so the video shows the
+first kind of denial only.
+
+One thing to know before you copy an OpenShell policy: an endpoint without
+`protocol: rest` is a plain host-and-port allowance. Every method and path on
+that port is reachable, `openshell policy lint` passes, and the audit log
+still prints `HTTP:` lines. The first version of this policy had that gap.
 
 To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
@@ -291,6 +328,7 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 | [Idle retention](docs/figures/fig-retention.png) | ~0.99 reuse across idle gaps up to 20 minutes on Basalt and up to 5 minutes on NInfer |
 | [Context ladder](docs/figures/fig-context.png) | Turn-2 reuse 0.988 → 1.000 from 2K to 64K tokens |
 | [Under pressure](docs/figures/fig-thrash.png) | Basalt drops to 0 past capacity; NInfer holds 0.984 / 0.988 through a 6-way interleave |
+| [Sustained load](results/pressure-sustained.json) (no figure) | Basalt, 8 slots, two to three minutes of multi-turn load: 8 conversations hit on 241/241 later turns (3.3 s per turn); 12 conversations on 7/175 and 7/173 (11.0 s and 10.4 s per turn) |
 | [Six-engine matrix](docs/figures/fig-matrix.png) | The same battery on six engines |
 
 Regenerate all of them from the raw JSON (needs matplotlib):
@@ -338,13 +376,30 @@ no patches, no plugins, only the OpenAI-compatible API and whatever metrics
 the engine already exposes. Because that agent has real infrastructure
 access, it lives in a cage with one network exit.
 
+Tending from outside is not new in itself, and neither is the cliff.
+[SALT](https://arxiv.org/abs/2612.11196) puts an admission gateway in front
+of an unmodified vLLM, [Concur](https://arxiv.org/abs/2601.22705) does it as
+middleware in front of SGLang, and
+[Prefix-Cache Thrashing](https://arxiv.org/abs/2612.29390) characterises the
+hit-rate collapse on both engines.
+[CacheScout](https://arxiv.org/abs/2608.14624) learns agent behaviour to
+guide eviction as a vLLM plugin, and
+[Same Pieces, Different Servers](https://arxiv.org/abs/2603.02348) probes a
+hosted server's warm-context capacity from the client side. All of them
+study vLLM, SGLang or a hosted provider on datacenter GPUs. What this
+repository adds is the local end: the same battery on six engines, including
+llama.cpp, Ollama and two slot-based engines where capacity is a slot count
+and not a memory pool, with each engine's ground-truth surface written down.
+Warming a prefix, noticing thrash and capping concurrency are known
+techniques; they are applied here, not claimed.
+
 ## Repository layout
 
 ```text
 marshal/            The agent: operating rules, role and identity templates
   tools/            probe.py, metrics.py, budget.py, keeper.py (stdlib only)
   pull-artifacts.sh Host-side puller for the decision log and keeper state
-policy/             OpenShell sandbox policy: filesystem roots, one network rule
+policy/             OpenShell sandbox policy: filesystem roots, one network rule, four requests
 sandbox-image/      Derived sandbox image (pre-creates /sandbox and /agent)
 probes/             Experiment scripts, lab batteries, figure generator
 results/            Raw JSON per engine and battery, plus a sample decision log
@@ -369,8 +424,24 @@ demo/               Demo videos; the tape and build scripts for the earlier cut
   ~99.5% reuse from the engine. The Marshal's wins compound with many
   sessions, large tool prompts, sub-agents and load.
 - **Policy, not surgery.** Basalt exposes no runtime pin or evict API (the
-  others vary), so the Marshal works at the conversation level: warm, retire,
-  sequence, explain.
+  others vary), so the Marshal works at the conversation level: it warms and
+  retires its own keeper, measures, and tells the operator what to change.
+  It does not throttle other clients.
+- **The keeper is an idle-engine convenience.** It buys warm session starts
+  while the engine has free slots. Under slot pressure it is evicted like
+  any other conversation, and the Marshal's job becomes reporting the
+  pressure, not adding to it.
+- **Rounds run only while the agent's own model is up.** OpenClaw checks the
+  agent's model provider before each round and skips the round if it does
+  not answer. In the first three days of this deployment the Marshal's model
+  was an on-demand deployment that stops when idle, and 200 of 374 scheduled
+  rounds were skipped for that reason (168 ran, 6 errored). Use a model that
+  stays up, or one small enough to keep loaded.
+- **The first budget check missed the cliff.** It took one sample and warned
+  only when every slot was busy; under a 12-conversation load the engine
+  showed 1–6 active with 6–11 queued, and the check said OK throughout. It
+  now watches for 20 s and compares peak demand with the slot count
+  ([results/pressure-sustained.json](results/pressure-sustained.json)).
 - **The behaviour model is per engine.** Message-granular matching and
   slot-count retention are Basalt behaviours; the other five engines differ,
   some fundamentally. The probe suite that rebuilds the map for a new engine
@@ -378,8 +449,12 @@ demo/               Demo videos; the tape and build scripts for the earlier cut
 - **One figure is flagged, not confirmed.** The memory cost (9.4 MiB per 1K
   tokens) rests on a single careful measurement; the re-verification probe
   could not move the metric it needed.
-- **This is a lab-validated prototype.** It has run always-on against one
-  lab engine on two nodes. It has not been run against a production fleet.
+- **This is a lab-validated prototype.** It has run on a ten-minute schedule
+  against one lab engine on two nodes. It has not been run against a
+  production fleet. The longest test so far was unplanned: the lab engine
+  stopped answering for about 32 hours, the Marshal logged each failed round
+  without attempting a repair, and it verified the keeper again once the
+  operator had restarted the engine.
 
 ## Contributing
 
