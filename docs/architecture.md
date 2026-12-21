@@ -42,7 +42,8 @@ decision-log format, real-clock timestamp rule).
 scope: session, workspaceAccess: rw}`; plugin config `{from:
 openclaw-sandbox:trixie-slim-os, mode: mirror, policy: <path>}`. Policy
 (`policy/openshell-policy.yaml`): filesystem read-write limited to
-`/sandbox` + `/agent`; network = one rule (the engine's host:port) bound to
+the workspace roots `/sandbox` + `/agent`, plus `/tmp` and `/dev/null`;
+network = one rule (the engine's host:port) bound to
 real binary paths (`/usr/bin/python3.13`, `/usr/bin/curl`, `/usr/bin/dash`,
 `/usr/bin/bash`). Deny-by-default; everything else is refused at the kernel
 layer — demonstrated: `curl https://example.com` → exit 7, connection never
@@ -111,6 +112,7 @@ rounds are cheap by design (a few hundred tokens on a local engine).
 An agent with operational access to serving infrastructure is one prompt
 injection away from disaster *unless the worst case is impossible*. Here the
 worst case is bounded by policy, not by the agent's good behavior: one
-network destination, two writable roots, no engine control API, an audit log
-of every action — and a demonstrated denial when the boundary is probed.
+network destination, writes confined to the workspace roots and `/tmp`, no
+engine control API, an audit log of every action — and a demonstrated
+denial when the boundary is probed.
 That's the difference between "trust me" and "check the kernel."

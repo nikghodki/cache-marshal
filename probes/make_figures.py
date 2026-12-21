@@ -228,7 +228,7 @@ def fig_matrix():
     cols = ["Engine", "Identical\none-shot", "Continuation", "Shared\nprefix",
             "cached_tokens\nin usage", "Ground-truth surface", "Warm wall"]
     rows = [
-        ["Basalt v0.7.2", "0%  (conv-scoped)", "99.6%", "93\u201399%", "yes",
+        ["Basalt v0.7.2", "99.9%  (retained)", "99.6%", "93\u201399%", "yes",
          "engine log pp=/c= + /metrics", "0.16\u20130.36 s"],
         ["vLLM v0.35.0", "hit *", "hit *", "hit *", "no",
          "Prometheus counters", "0.59 s"],
@@ -261,7 +261,7 @@ def fig_matrix():
             cell.set_facecolor(red if v.startswith("0%") else green)
         elif c == 4:
             cell.set_facecolor(green if v == "yes" else gray)
-    ax.set_title("Six engines, six cache designs \u2014 measured on identical DGX Spark hardware\n"
+    ax.set_title("Six engines, five cache designs \u2014 measured on identical DGX Spark hardware\n"
                  "* vLLM: hit confirmed by Prometheus counters; OpenAI layer emits no ratio. "
                  "\u2020 SGLang: log-verified; no usage field.",
                  fontsize=10.5, fontweight="bold", pad=14)
@@ -351,7 +351,7 @@ def fig_evidence_sheet():
     # 5 six-engine matrix (compact: engine + three ratios)
     ax = axs[1, 1]
     ax.axis("off")
-    rows = [["Basalt", "0%", "99.6%", "93\u201399%"],
+    rows = [["Basalt", "99.9%", "99.6%", "93\u201399%"],
             ["vLLM", "hit*", "hit*", "hit*"],
             ["NInfer", "99.7%", "98.7%", "98.9%"],
             ["llama.cpp", "99.8%", "99.0%", "99.2%"],

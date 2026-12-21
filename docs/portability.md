@@ -2,7 +2,7 @@
 
 The Cache Marshal's *tools* are engine-portable; its *knowledge* is not. This
 document is the result of running the same probe battery and tool suite
-against five serving engines on identical hardware (two DGX Spark GB10 nodes,
+against six serving engines on identical hardware (two DGX Spark GB10 nodes,
 Ubuntu 24.04, driver 580.178.04, kernel 7.0.0-1025-nvidia) on 2026-12-18.
 
 ## Validated matrix (measured, not inferred)
@@ -10,7 +10,7 @@ Ubuntu 24.04, driver 580.178.04, kernel 7.0.0-1025-nvidia) on 2026-12-18.
 | Behavior | Basalt v0.7.2 | vLLM v0.35.0 | NInfer (spark build) | llama.cpp server-cuda | Ollama (llamacpp runner) | SGLang latest |
 | --- | --- | --- | --- | --- | --- | --- |
 | Model | Qwen4-35B-A3B NVFP4 | Qwen3-8B | Qwen4-35B-A3B (.ninfer, fp8 KV) | Inkling-2-Mini IQ4_NL GGUF | same GGUF via Ollama | Qwen3-8B |
-| Identical one-shot repeat | **0c — conversation-scoped** | hit (Prom counters; no usage field) | **0.997** | **0.998** | **0.998** | **0.9995** (log-verified) |
+| Identical one-shot repeat | **0.999** while retained (E11-R2); 0c once evicted past `max_running` (S3) | hit (Prom counters; no usage field) | **0.997** | **0.998** | **0.998** | **0.9995** (log-verified) |
 | Continuation (growing history) | 0.996 | hit | 0.987 | 0.990 | 0.990 | **0.991** |
 | Cross-conversation shared prefix | 93–99% (retention-dependent) | hit | 0.989 | 0.992 | 0.992 | **0.994** |
 | `cached_tokens` in usage | yes | **no** | yes | yes | yes | **no** |
@@ -22,15 +22,18 @@ Ubuntu 24.04, driver 580.178.04, kernel 7.0.0-1025-nvidia) on 2026-12-18.
 ## Per-engine notes (what the battery actually showed)
 
 ### Basalt — the outlier
-Message-granular, retention-based matching: one-shots never cross-match
-(0c), held conversations reuse ~99%, retention capacity ≈ `max_running`
-slots (interleave past it → LRU thrash), ~1K-token granularity floor for
-shared prefixes, `--idle-unload` unloads the *model*. Full map:
+Message-granular, retention-based matching: a byte-identical one-shot
+re-hits 0.999 while its cells are retained (E11-R2; 0.999–1.000 at
+2/15/17 s in S3), text shared mid-message never matches (E9: 0c), held
+conversations reuse ~99%, retention capacity ≈ `max_running` slots
+(interleave past it → LRU thrash, and the one-shot misses too — S3 P4),
+~1K-token granularity floor for shared prefixes, `--idle-unload` unloads
+the *model*. Full map:
 [cache-behavior-model.md](cache-behavior-model.md) (E1–E12, S1–S3).
 
 ### vLLM — global block-hash APC
 Automatic prefix caching hashes token *blocks* globally: identical one-shots
-hit (Basalt never does), shared prefixes hit cross-conversation. The OpenAI
+hit, shared prefixes hit cross-conversation. The OpenAI
 layer does **not** emit `prompt_tokens_details` — ground truth is Prometheus:
 `vllm:prefix_cache_{queries,hits}_total`,
 `vllm:prompt_tokens_by_source_total{source=local_cache_hit|local_compute}`,

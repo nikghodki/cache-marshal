@@ -8,10 +8,18 @@ OpenShell kernel cage whose only network exit is the engine it serves.
 Validated on **six** engines — Basalt, vLLM, NInfer, llama.cpp, Ollama,
 SGLang — on identical DGX Spark hardware: [docs/portability.md](docs/portability.md).
 
-> **Demo:** [demo/demo.mp4](demo/demo.mp4) (~2:20, live system, no mock data) —
-> presentation slides frame four segments: the problem → probe battery →
-> keeper gains → the cage turn (a live injection denied by the kernel,
-> logged, and reported) → always-on schedule. Reproduce with
+> **Demo:** [demo/cache-marshal-demo.mp4](demo/cache-marshal-demo.mp4)
+> (2:38, 1080p, narrated) — the problem (cold prefill, ended conversations
+> holding cache, the slot-count cliff) → architecture → a keeper round on
+> the live engine → the gains → the cage turn (an injected
+> `curl https://example.com` denied by the kernel, logged, and reported) →
+> six engines. Terminal segments replay output captured from the live system
+> (no mock data); the agent turn is time-compressed from 4:06. Animated with
+> Remotion and narrated by an AI voice (Edge TTS); the video source is not in
+> this repo.
+>
+> The earlier cut (slides plus live terminal segments, ~2:20) is
+> [demo/demo.mp4](demo/demo.mp4). Reproduce that one with
 > `MARSHAL_DEMO_HOST=user@host vhs demo/demo.tape && python3 demo/build_video.py`
 > — one orchestrated player command (`demo/player.sh`) plus an assembly
 > script that trims and interleaves the slides; needs [VHS](https://github.com/charmbracelet/vhs)
@@ -37,9 +45,13 @@ SGLang — on identical DGX Spark hardware: [docs/portability.md](docs/portabili
   continuations). The scale ladder pinned the boundary exactly: k=8 → **8/8**
   reuse on the 8-slot lab engine, k=12 → **2/12**, k=16 → **0/16**.
 - **The engines disagree about what a "cache hit" is.** Basalt matches whole
-  messages within retained conversations (stateless one-shot repeats hit 0%);
-  vLLM, NInfer, llama.cpp, Ollama, and SGLang hash content globally (identical
-  one-shots hit 99%+). Same agent, same battery, six different truth surfaces.
+  messages against conversations it still retains: a byte-identical one-shot
+  repeat hits 99.9%, but text shared mid-message never matches, and once more
+  conversations interleave than the engine has slots, everything misses.
+  vLLM (block hashing), NInfer (checkpoint reuse), llama.cpp and Ollama (slot
+  KV), and SGLang (radix tree) all hit identical one-shots (99.7–99.95% where
+  a ratio is available), and NInfer held 98%+ through a 6-way interleave.
+  Same agent, same battery, six different truth surfaces.
 
 Every number was measured on two NVIDIA DGX Spark nodes (GB10, 128 GB unified
 memory): OpenClaw 2026.12.15, OpenShell 0.1.12, six serving engines. No number
@@ -60,9 +72,10 @@ without a measurement. Full deployment guide:
 [docs/architecture.md](docs/architecture.md) ·
 [docs/runbook.md](docs/runbook.md).
 
-The security model is the point: the sandbox policy is filesystem read-write
-on two directories and exactly one network rule — the engine's host:port,
-bound to real binary paths. Deny-by-default at the kernel: Landlock, seccomp,
+The security model is the point: the sandbox policy allows writes only to
+the two workspace roots (`/sandbox`, `/agent`), `/tmp` and `/dev/null`, and
+has exactly one network rule — the engine's host:port, bound to real binary
+paths. Deny-by-default at the kernel: Landlock, seccomp,
 a network namespace whose only egress is that rule.
 [`policy/openshell-policy.yaml`](policy/openshell-policy.yaml).
 
@@ -118,7 +131,7 @@ Full walkthrough in [docs/runbook.md](docs/runbook.md). The short version:
 | `policy/openshell-policy.yaml` | Sandbox policy: filesystem roots + single-engine network rule |
 | `sandbox-image/Dockerfile.os` | Derived sandbox image (pre-creates `/sandbox` + `/agent`) |
 | `results/` | Raw JSON results per engine/battery + a sample decision log |
-| `demo/` | Product demo video, VHS tape, scene-card helper |
+| `demo/` | Narrated demo video; the earlier cut with its VHS tape and build scripts |
 | `CONTRIBUTING.md` | How to add an engine family, run the battery, and send PRs |
 
 ## Honest scope

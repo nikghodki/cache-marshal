@@ -1,7 +1,7 @@
 # OpenShell sandbox policy — Cache Marshal
 #
 # Two sections, and that's the whole attack surface:
-#   - filesystem: read-write ONLY on the two workspace roots
+#   - filesystem: read-write ONLY on the two workspace roots, /tmp and /dev/null
 #   - network: ONE rule — the engine — bound to real binary paths
 # Everything else is deny-by-default and enforced at the kernel layer.
 #
