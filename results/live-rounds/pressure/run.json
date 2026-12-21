@@ -1,0 +1,20 @@
+{
+ "sandbox": "oc-100mm263pmrkigi1",
+ "recording_started_utc": "2026-12-21T09:42:11Z",
+ "recording_ended_utc": "2026-12-21T09:49:36Z",
+ "trigger": "scheduled automation (every 10 min)",
+ "job": "keeper-refresh",
+ "run_started_utc": "2026-12-21T09:43:03Z",
+ "run_finished_utc": "2026-12-21T09:45:25Z",
+ "status": "ok",
+ "duration_ms": 142149,
+ "model": "qwen4-35b-a3b-mxfp8.basalt",
+ "provider": "basalt-local",
+ "usage": {
+  "input_tokens": 13459,
+  "output_tokens": 3257,
+  "total_tokens": 140255,
+  "cache_read_tokens": 123539
+ },
+ "summary": "⚠️ Slot pressure (sustained, 2 consecutive 20s windows): peak demand 12 vs 8 slots (queue up to 10), window reuse collapsed 4.3% → 0.0%, keeper prefix evicted (refresh cached=0). No load added per MARSHAL.md; decision logged as `slot-pressure` at 09:45:08Z. Operator action needed: cap concurrent conversations at 8 (the `max_running`/slot count) or raise `max_running` — interleaving beyond slot count is thrashing the KV cache. I will re-check keeper warmth in the first healthy round after pressure clears."
+}

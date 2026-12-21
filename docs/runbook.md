@@ -321,9 +321,13 @@ requests cover every call the tools make on all six validated engines.
     model endpoint refuses the connection, the run is recorded as `skipped`
     and nothing is logged in the decision log. An on-demand model that stops
     when idle will not be woken by the rounds if they bypass whatever wakes
-    it. Here that cost 200 of 374 scheduled rounds in three days. Check
-    `openclaw automations runs <job-id>` for `skipped`, and give the Marshal
-    a model that stays loaded.
+    it. Here the provider's `baseUrl` was the engine container's own port
+    while the model manager wakes the deployment only for requests through
+    its gateway, so the preflight found nothing listening. That cost 200 of
+    374 scheduled rounds in three days, and one more during the recording in
+    `results/live-rounds/`. Check `openclaw automations runs <job-id>` for
+    `skipped`, and either point the provider at the gateway that wakes the
+    model or give the Marshal a model that stays loaded.
 
 ## 11. Tuning notes
 

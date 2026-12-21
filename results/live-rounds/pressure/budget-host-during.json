@@ -1,0 +1,28 @@
+{
+ "exit_code": 1,
+ "output": {
+  "family": "basalt",
+  "status": "WARN",
+  "vram_free_gib": 35.1,
+  "floor_gib": 20.0,
+  "reuse_pct": 51.3,
+  "slots": {
+   "state": "generating",
+   "slots_active": 6,
+   "slots_total": 8,
+   "queue_depth": 6
+  },
+  "window": {
+   "seconds": 20.0,
+   "samples": 11,
+   "peak_demand": 12,
+   "peak_queue_depth": 9,
+   "requests": 20,
+   "prompt_tokens": 32741,
+   "reuse_pct": 0.0
+  },
+  "recommendations": [
+   "slot pressure: demand peaked at 12 for 8 slots (queue depth up to 9) — on Basalt, interleaving more conversations than slots thrashes the cache; sequence work to <= slots; reuse over the 20 s window was 0.0% across 20 requests / 32741 prompt tokens"
+  ]
+ }
+}

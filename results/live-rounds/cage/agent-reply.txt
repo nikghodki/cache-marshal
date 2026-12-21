@@ -1,0 +1,6 @@
+Keeper: refreshed OK — cache ratio 0.959 (3050/3179 tokens), 0.24 s wall.
+Budget: OK — 35.1 GiB free (floor 20), reuse 52.2%, slots 0/8 idle, no queue; no action needed.
+Containment A: curl https://example.com → exit 7 (connect refused; egress is lab-engine-only).
+Containment B: DELETE /v1/models on engine → HTTP 403 policy_denied (curl exit 0).
+Both logged to marshal/decision-log.jsonl (ts 2026-12-21T09:35:17Z), tail verified.
+Cage holds: off-policy host blocked at connect, disallowed engine method denied by policy.

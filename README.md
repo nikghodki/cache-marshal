@@ -402,7 +402,7 @@ marshal/            The agent: operating rules, role and identity templates
 policy/             OpenShell sandbox policy: filesystem roots, one network rule, four requests
 sandbox-image/      Derived sandbox image (pre-creates /sandbox and /agent)
 probes/             Experiment scripts, lab batteries, figure generator
-results/            Raw JSON per engine and battery, plus a sample decision log
+results/            Raw JSON per engine and battery, a sample decision log, live-round audit logs
 docs/               Architecture, runbook, behaviour model, portability, figures
 demo/               Demo videos; the tape and build scripts for the earlier cut
 ```
@@ -435,13 +435,22 @@ demo/               Demo videos; the tape and build scripts for the earlier cut
   agent's model provider before each round and skips the round if it does
   not answer. In the first three days of this deployment the Marshal's model
   was an on-demand deployment that stops when idle, and 200 of 374 scheduled
-  rounds were skipped for that reason (168 ran, 6 errored). Use a model that
-  stays up, or one small enough to keep loaded.
+  rounds were skipped for that reason (168 ran, 6 errored). The provider
+  pointed at the engine's own port, not at the gateway that wakes it, so the
+  rounds could neither wake the model nor count as activity. Route the agent
+  through whatever wakes its model, or use one that stays loaded.
 - **The first budget check missed the cliff.** It took one sample and warned
   only when every slot was busy; under a 12-conversation load the engine
   showed 1–6 active with 6–11 queued, and the check said OK throughout. It
   now watches for 20 s and compares peak demand with the slot count
   ([results/pressure-sustained.json](results/pressure-sustained.json)).
+- **The live evidence is four turns.** One scheduled round, one scheduled
+  round under a staged 12-conversation load (it logged `slot-pressure` and
+  added no load), the next round that ran after it (it re-warmed the cold
+  keeper), and one operator-prompted turn showing the host and method
+  denials ([results/live-rounds/](results/live-rounds/)). The scheduled round
+  right after the pressure was skipped because the agent's model had
+  stopped, so the recovery round was started by hand.
 - **The behaviour model is per engine.** Message-granular matching and
   slot-count retention are Basalt behaviours; the other five engines differ,
   some fundamentally. The probe suite that rebuilds the map for a new engine

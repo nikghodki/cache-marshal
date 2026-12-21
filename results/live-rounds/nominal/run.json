@@ -1,0 +1,20 @@
+{
+ "sandbox": "oc-4ryp9s9a6k2zitnl",
+ "recording_started_utc": "2026-12-21T09:29:05Z",
+ "recording_ended_utc": "2026-12-21T09:34:01Z",
+ "trigger": "scheduled automation (every 10 min)",
+ "job": "keeper-refresh",
+ "run_started_utc": "2026-12-21T09:33:03Z",
+ "run_finished_utc": "2026-12-21T09:34:00Z",
+ "status": "ok",
+ "duration_ms": 57188,
+ "model": "qwen4-35b-a3b-mxfp8.basalt",
+ "provider": "basalt-local",
+ "usage": {
+  "input_tokens": 11731,
+  "output_tokens": 1795,
+  "total_tokens": 68299,
+  "cache_read_tokens": 54773
+ },
+ "summary": "Round complete: keeper alive and re-warmed (status probe ratio 0.993, 3050/3073 cached; refresh call itself was cold at cached=0 after eviction), budget OK — vram_free 35.1 GiB vs 20 floor, reuse 52.2%, slots idle 0/8, queue 0; decision-log line appended — no action needed."
+}

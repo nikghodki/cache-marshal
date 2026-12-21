@@ -1,0 +1,6 @@
+{
+ "sandbox": "oc-0xpsp6y0lywtbsnx",
+ "recording_started_utc": "2026-12-21T09:34:21Z",
+ "recording_ended_utc": "2026-12-21T09:35:20Z",
+ "trigger": "operator turn: openclaw agent --agent marshal --message-file prompt.txt"
+}

@@ -1,0 +1,12 @@
+{
+ "file": "load.jsonl",
+ "conversations": 12,
+ "turns": 458,
+ "errors": 0,
+ "later_turns": 446,
+ "later_turn_hits_gt_90pct": 11,
+ "later_turn_hit_pct": 2.5,
+ "later_turn_median_reuse": 0.0,
+ "later_turn_median_wall_s": 11.68,
+ "turn1_median_wall_s": 9.56
+}
